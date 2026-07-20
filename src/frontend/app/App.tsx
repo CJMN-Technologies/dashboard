@@ -1,0 +1,188 @@
+import { useEffect, useState } from 'react';
+import { Header } from './components/Header';
+import { StationMap } from './components/StationMap';
+import { PredictiveTimeline } from './components/PredictiveTimeline';
+import { ActionPanel } from './components/ActionPanel';
+import { MetricsBar } from './components/MetricsBar';
+import { UrbanTriggerFeed } from './components/UrbanTriggerFeed';
+import { IncidentLogger } from './components/IncidentLogger';
+import { SimulatorSandbox } from './components/SimulatorSandbox';
+import { ModelDriftAnalysis } from './components/ModelDriftAnalysis';
+import { LoginPage } from './components/LoginPage';
+import { Toaster } from './components/ui/sonner';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from './components/ui/tabs';
+import { LayoutDashboard, Network, GitBranch, BarChart2, ShieldCheck, Brain, ShieldAlert, Database } from 'lucide-react';
+import { motion, AnimatePresence } from 'motion/react';
+import { supabase } from '../../backend/supabase';
+
+export default function App() {
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+
+  // Suppress Recharts duplicate key warnings globally
+  useEffect(() => {
+    const originalWarn = console.warn;
+    const originalError = console.error;
+    
+    console.warn = (...args: any[]) => {
+      if (
+        typeof args[0] === 'string' &&
+        args[0].includes('Encountered two children with the same key')
+      ) {
+        return;
+      }
+      originalWarn.apply(console, args);
+    };
+
+    console.error = (...args: any[]) => {
+      if (
+        typeof args[0] === 'string' &&
+        args[0].includes('Encountered two children with the same key')
+      ) {
+        return;
+      }
+      originalError.apply(console, args);
+    };
+
+    return () => {
+      console.warn = originalWarn;
+      console.error = originalError;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (isAuthenticated) {
+      const checkRole = async () => {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!session) {
+          setIsAuthenticated(false);
+          return;
+        }
+
+        const { data: roleData, error } = await supabase.schema('iam').rpc('current_user_role');
+        if (error || roleData !== 'Command Center Officer') {
+          console.error("Role Guard Error:", error);
+          await supabase.auth.signOut();
+          setIsAuthenticated(false);
+        }
+      };
+      checkRole();
+    }
+  }, [isAuthenticated]);
+
+  return (
+    <>
+      <Toaster />
+      <AnimatePresence mode="wait">
+        {!isAuthenticated ? (
+          <motion.div
+            key="login"
+            initial={{ opacity: 1 }}
+            exit={{ opacity: 0, scale: 1.02 }}
+            transition={{ duration: 0.4, ease: 'easeIn' }}
+          >
+            <LoginPage onLogin={() => setIsAuthenticated(true)} />
+          </motion.div>
+        ) : (
+          <motion.div
+            key="dashboard"
+            initial={{ opacity: 0, scale: 0.98 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ duration: 0.5, ease: 'easeOut' }}
+            className="h-screen flex flex-col bg-gray-50 text-gray-900 font-['Inter'] overflow-hidden"
+          >
+            {/* Header */}
+            <Header onLogout={() => setIsAuthenticated(false)} />
+
+            {/* Main Dashboard with Tabs */}
+            <div className="flex-1 min-h-0 p-4 flex flex-col">
+              <Tabs defaultValue="live" className="w-full flex flex-col flex-1 min-h-0 gap-0">
+                <TabsList className="flex w-full max-w-5xl mx-auto mb-4 bg-white border border-[#F2F2F2] shadow-[0_2px_12px_rgba(0,0,0,0.04)] rounded-lg p-1.5 h-auto gap-2 shrink-0 overflow-x-auto hide-scrollbar">
+                  <TabsTrigger
+                    value="live"
+                    className="flex flex-1 items-center justify-center gap-2 px-3 py-2.5 rounded-lg bg-[#FFFFFF] text-[#2F2F2F] border border-[#D1D1D6] data-[state=active]:bg-[#702963] data-[state=active]:text-[#FFFFFF] data-[state=active]:border-[#702963] data-[state=active]:font-bold text-sm font-medium transition-all h-auto font-['Inter'] whitespace-nowrap"
+                  >
+                    <LayoutDashboard className="w-4 h-4 shrink-0 text-inherit" />
+                    <span>Live Monitoring</span>
+                  </TabsTrigger>
+                  <TabsTrigger
+                    value="predictive"
+                    className="flex flex-1 items-center justify-center gap-2 px-3 py-2.5 rounded-lg bg-[#FFFFFF] text-[#2F2F2F] border border-[#D1D1D6] data-[state=active]:bg-[#702963] data-[state=active]:text-[#FFFFFF] data-[state=active]:border-[#702963] data-[state=active]:font-bold text-sm font-medium transition-all h-auto font-['Inter'] whitespace-nowrap"
+                  >
+                    <Brain className="w-4 h-4 shrink-0 text-inherit" />
+                    <span>Decision Intelligence</span>
+                  </TabsTrigger>
+                  <TabsTrigger
+                    value="simulator"
+                    className="flex flex-1 items-center justify-center gap-2 px-3 py-2.5 rounded-lg bg-[#FFFFFF] text-[#2F2F2F] border border-[#D1D1D6] data-[state=active]:bg-[#702963] data-[state=active]:text-[#FFFFFF] data-[state=active]:border-[#702963] data-[state=active]:font-bold text-sm font-medium transition-all h-auto font-['Inter'] whitespace-nowrap"
+                  >
+                    <GitBranch className="w-4 h-4 shrink-0 text-inherit" />
+                    <span>Scenario Simulator</span>
+                  </TabsTrigger>
+                </TabsList>
+
+                {/* Live Monitoring Tab */}
+                <TabsContent value="live" className="min-h-0 mt-0 flex-1 overflow-y-auto pr-1 slim-scroll">
+                  <div className="grid grid-cols-1 xl:grid-cols-5 gap-4 items-start pb-4">
+                    {/* Left Column: Metrics & Map */}
+                    <div className="xl:col-span-3 flex flex-col gap-4">
+                      <MetricsBar />
+                      <div className="h-[700px]">
+                        <StationMap />
+                      </div>
+                    </div>
+                    {/* Right Column: Urban Trigger Feed */}
+                    <div className="xl:col-span-2">
+                      <UrbanTriggerFeed />
+                    </div>
+                  </div>
+                </TabsContent>
+
+                {/* Decision Intelligence Tab */}
+                <TabsContent value="predictive" className="min-h-0 flex flex-col mt-0">
+                  <Tabs defaultValue="forecast" className="w-full flex flex-col flex-1 min-h-0 gap-0">
+                    <TabsList className="flex w-fit mx-auto mb-3 bg-white border border-[#F2F2F2] shadow-[0_2px_12px_rgba(0,0,0,0.04)] rounded-lg p-1.5 h-auto gap-2 shrink-0">
+                      <TabsTrigger
+                        value="forecast"
+                        className="flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#FFFFFF] text-[#2F2F2F] border border-[#D1D1D6] data-[state=active]:bg-[#702963] data-[state=active]:text-[#FFFFFF] data-[state=active]:border-[#702963] data-[state=active]:font-bold text-base font-medium transition-all h-auto font-['Inter']"
+                      >
+                        <BarChart2 className="w-4 h-4 shrink-0 text-inherit" />
+                        <span>Passenger Volume Forecast</span>
+                      </TabsTrigger>
+                      <TabsTrigger
+                        value="actions"
+                        className="flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#FFFFFF] text-[#2F2F2F] border border-[#D1D1D6] data-[state=active]:bg-[#702963] data-[state=active]:text-[#FFFFFF] data-[state=active]:border-[#702963] data-[state=active]:font-bold text-base font-medium transition-all h-auto font-['Inter']"
+                      >
+                        <ShieldCheck className="w-4 h-4 shrink-0 text-inherit" />
+                        <span>Recommended Actions</span>
+                      </TabsTrigger>
+                    </TabsList>
+
+                    <TabsContent value="forecast" className="min-h-0 flex-1 mt-0">
+                      <div className="h-full">
+                        <PredictiveTimeline />
+                      </div>
+                    </TabsContent>
+
+                    <TabsContent value="actions" className="min-h-0 flex-1 mt-0">
+                      <div className="h-full">
+                        <ActionPanel />
+                      </div>
+                    </TabsContent>
+                  </Tabs>
+                </TabsContent>
+
+                {/* Scenario Simulator Tab */}
+                <TabsContent value="simulator" className="min-h-0 flex-1 mt-0">
+                  <div className="h-full">
+                    <SimulatorSandbox />
+                  </div>
+                </TabsContent>
+
+              </Tabs>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </>
+  );
+}

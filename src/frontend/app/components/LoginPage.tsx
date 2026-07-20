@@ -1,0 +1,254 @@
+import { useState } from 'react';
+import { motion } from 'motion/react';
+import { Eye, EyeOff, Shield, AlertCircle, Train } from 'lucide-react';
+import logoImage from '../../assets/51a2e10862f1e2c14e3d10c41955bad7b6a0b15d.png';
+import backgroundImage from '../../imports/image.png';
+import { supabase } from '../../../backend/supabase';
+
+interface LoginPageProps {
+  readonly onLogin: () => void;
+}
+
+export function LoginPage({ onLogin }: LoginPageProps) {
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [error, setError] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
+  const [shake, setShake] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setError('');
+    setIsLoading(true);
+
+    if (!username.trim() || !password.trim()) {
+      setError('Please enter both username and password.');
+      setIsLoading(false);
+      setShake(true);
+      setTimeout(() => setShake(false), 600);
+      return;
+    }
+
+    const { error: authError } = await supabase.auth.signInWithPassword({
+      email: username,
+      password: password,
+    });
+
+    if (authError) {
+      setError(authError.message);
+      setIsLoading(false);
+      setShake(true);
+      setTimeout(() => setShake(false), 600);
+      return;
+    }
+
+    onLogin();
+  };
+
+  return (
+    <div className="min-h-screen flex font-['Inter'] relative overflow-hidden">
+      {/* Background image */}
+      <div
+        className="absolute inset-0 bg-cover bg-center"
+        style={{
+          backgroundImage: `url(${backgroundImage.src})`,
+        }}
+      />
+      {/* Overlay */}
+      <div className="absolute inset-0 bg-gradient-to-br from-[#1a003a]/90 via-[#4B0082]/80 to-[#2d0057]/90" />
+
+      {/* Grid pattern overlay */}
+      <div
+        className="absolute inset-0 opacity-10"
+        style={{
+          backgroundImage:
+            'linear-gradient(rgba(255,255,255,0.1) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.1) 1px, transparent 1px)',
+          backgroundSize: '40px 40px',
+        }}
+      />
+
+      {/* Content */}
+      <div className="relative z-10 flex flex-col items-center justify-center w-full px-4 py-12">
+        {/* Top branding */}
+        <motion.div
+          initial={{ opacity: 0, y: -24 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.6, ease: 'easeOut' }}
+          className="flex flex-col items-center mb-8"
+        >
+          <div className="flex items-center gap-4 mb-3">
+            <img
+              src={logoImage.src}
+              alt="LRT-2 Logo"
+              className="w-16 h-16 object-contain drop-shadow-lg"
+            />
+            <div className="text-left">
+              <h1 className="text-white text-2xl tracking-wide font-bold leading-tight">
+                COMMAND CENTER
+              </h1>
+              <p className="text-[#D8BFD8] text-sm font-medium mt-0.5">
+                Decision Support Dashboard
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 bg-white/10 border border-white/20 rounded-full px-4 py-1.5">
+            <div className="w-2 h-2 rounded-full bg-green-400 animate-pulse" />
+            <span className="text-green-300 text-xs font-semibold tracking-wider uppercase">
+              System Online — Secure Access Required
+            </span>
+          </div>
+        </motion.div>
+
+        {/* Login Card */}
+        <motion.div
+          initial={{ opacity: 0, y: 32, scale: 0.97 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={{ duration: 0.6, delay: 0.15, ease: 'easeOut' }}
+          className={`w-full max-w-md bg-white rounded-[16px] shadow-[0_24px_64px_rgba(0,0,0,0.35)] overflow-hidden transition-transform ${shake ? 'animate-[shake_0.4s_ease-in-out]' : ''}`}
+          style={{
+            animation: shake ? 'shake 0.4s ease-in-out' : undefined,
+          }}
+        >
+          {/* Card Header */}
+          <div className="bg-[#4B0082] px-8 py-6 flex items-center gap-3">
+            <div>
+              <p className="text-white font-semibold text-base">Authorized Personnel Only</p>
+              <p className="text-[#D8BFD8] text-xs mt-0.5">Enter your credentials to access the dashboard</p>
+            </div>
+          </div>
+
+          {/* Card Body */}
+          <div className="px-8 py-8">
+            <form onSubmit={handleSubmit} className="flex flex-col gap-5">
+              {/* Error Message */}
+              {error && (
+                <motion.div
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: 'auto' }}
+                  className="flex items-start gap-3 bg-red-50 border border-red-200 rounded-lg px-4 py-3"
+                >
+                  <AlertCircle className="w-4 h-4 text-red-500 mt-0.5 shrink-0" />
+                  <p className="text-red-700 text-sm">{error}</p>
+                </motion.div>
+              )}
+
+              {/* Username Field */}
+              <div className="flex flex-col gap-1.5">
+                <label
+                  htmlFor="username"
+                  className="text-[#2F2F2F] text-sm font-semibold"
+                >
+                  Username
+                </label>
+                <input
+                  id="username"
+                  type="text"
+                  autoComplete="username"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder="Enter your username"
+                  required
+                  className="w-full px-4 py-3 rounded-lg border border-[#D1D1D6] bg-[#FAFAFA] text-[#2F2F2F] placeholder-[#A0A0A8] outline-none focus:ring-2 focus:ring-[#4B0082]/40 focus:border-[#4B0082] transition-all text-sm"
+                />
+              </div>
+
+              {/* Password Field */}
+              <div className="flex flex-col gap-1.5">
+                <label
+                  htmlFor="password"
+                  className="text-[#2F2F2F] text-sm font-semibold"
+                >
+                  Password
+                </label>
+                <div className="relative">
+                  <input
+                    id="password"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Enter your password"
+                    required
+                    className="w-full px-4 py-3 pr-12 rounded-lg border border-[#D1D1D6] bg-[#FAFAFA] text-[#2F2F2F] placeholder-[#A0A0A8] outline-none focus:ring-2 focus:ring-[#4B0082]/40 focus:border-[#4B0082] transition-all text-sm"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#A0A0A8] hover:text-[#4B0082] transition-colors p-1 rounded"
+                    tabIndex={-1}
+                  >
+                    {showPassword ? (
+                      <EyeOff className="w-4 h-4" />
+                    ) : (
+                      <Eye className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {/* Remember + Forgot */}
+              <div className="flex items-center justify-between">
+                <label className="flex items-center gap-2 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    className="w-4 h-4 rounded border-[#D1D1D6] accent-[#4B0082] cursor-pointer"
+                  />
+                  <span className="text-sm text-[#6B6B7B]">Remember me</span>
+                </label>
+                <button
+                  type="button"
+                  className="text-sm text-[#4B0082] hover:underline font-medium"
+                >
+                  Forgot password?
+                </button>
+              </div>
+
+              {/* Submit Button */}
+              <button
+                type="submit"
+                disabled={isLoading}
+                className="w-full py-3 rounded-lg bg-[#4B0082] hover:bg-[#3a0066] active:bg-[#2d004f] text-white font-semibold text-sm transition-all shadow-[0_4px_12px_rgba(75,0,130,0.4)] hover:shadow-[0_6px_18px_rgba(75,0,130,0.5)] disabled:opacity-70 disabled:cursor-not-allowed flex items-center justify-center gap-2 mt-1"
+              >
+                {isLoading ? (
+                  <>
+                    <div className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                    <span>Authenticating…</span>
+                  </>
+                ) : (
+                  <>
+                    <Train className="w-4 h-4" />
+                    <span>Access Command Center</span>
+                  </>
+                )}
+              </button>
+            </form>
+          </div>
+        </motion.div>
+
+        {/* Footer */}
+        <motion.p
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: 0.6, delay: 0.4 }}
+          className="mt-8 text-[#D8BFD8]/60 text-xs text-center"
+        >
+          © 2026 CJMN Technologies
+        </motion.p>
+      </div>
+
+      {/* Shake keyframe */}
+      <style>{`
+        @keyframes shake {
+          0%, 100% { transform: translateX(0); }
+          15% { transform: translateX(-8px); }
+          30% { transform: translateX(8px); }
+          45% { transform: translateX(-6px); }
+          60% { transform: translateX(6px); }
+          75% { transform: translateX(-3px); }
+          90% { transform: translateX(3px); }
+        }
+      `}</style>
+    </div>
+  );
+}
