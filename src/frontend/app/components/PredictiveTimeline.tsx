@@ -51,13 +51,13 @@ const Y_DOMAINS: [number, number][] = [
 
 /* ── Max capacity reference per horizon ── */
 const REF_CAPACITIES: { value: number; label: string }[] = [
-  { value: 4800,   label: 'Max Capacity (4,800/hr)' },
-  { value: 38400,  label: 'Daily Capacity (38,400)' },
-  { value: 210000, label: 'Monthly Capacity (210,000)' },
-  { value: 210000, label: 'Monthly Capacity (210,000)' },
-  { value: 210000, label: 'Monthly Capacity (210,000)' },
-  { value: 210000, label: 'Monthly Capacity (210,000)' },
-  { value: 210000, label: 'Monthly Capacity (210,000)' },
+  { value: 4800,    label: 'Hourly Capacity (4,800/hr)' },
+  { value: 250000,  label: 'Daily Capacity (250,000)' },
+  { value: 7200000, label: 'Monthly Capacity (7.2M)' },
+  { value: 7200000, label: 'Monthly Capacity (7.2M)' },
+  { value: 7200000, label: 'Monthly Capacity (7.2M)' },
+  { value: 7200000, label: 'Monthly Capacity (7.2M)' },
+  { value: 7200000, label: 'Monthly Capacity (7.2M)' },
 ];
 
 /* ── Known events per horizon ── */
@@ -147,26 +147,38 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
     const fetchData = async () => {
       let viewName = 'predictive_passenger_volume_forecast_24h';
       if (sliderIndex === 1) viewName = 'predictive_passenger_volume_forecast_1w';
-      else if (sliderIndex >= 2 && sliderIndex <= 5) viewName = 'predictive_passenger_volume_forecast_quarterly';
-      else if (sliderIndex === 6) viewName = 'predictive_passenger_volume_forecast_1y';
+      else if (sliderIndex >= 2 && sliderIndex <= 6) viewName = 'predictive_passenger_volume_forecast_1y';
 
-      const { data, error } = await supabase.schema('Analytics').from(viewName).select('*').order('time');
-      
+      let query = supabase.schema('Analytics').from(viewName).select('*');
+
+      const quarterMonthsMap: Record<number, number[]> = {
+        2: [1, 2, 3],     // Q1: Jan, Feb, Mar
+        3: [4, 5, 6],     // Q2: Apr, May, Jun
+        4: [7, 8, 9],     // Q3: Jul, Aug, Sep
+        5: [10, 11, 12],  // Q4: Oct, Nov, Dec
+      };
+
+      if (sliderIndex >= 2 && sliderIndex <= 5) {
+        query = query.in('month_num', quarterMonthsMap[sliderIndex]);
+      }
+
+      const { data, error } = await query;
+
       if (!error && data && data.length > 0) {
-        // Group by time and sum predicted and baseline across all stations
         const grouped = data.reduce((acc: any, curr: any) => {
           const t = String(curr.time);
           if (!acc[t]) {
-            acc[t] = { time: t, tickLabel: t, baseline: 0, predicted: 0 };
+            acc[t] = { time: t, baseline: 0, predicted: 0 };
           }
           acc[t].baseline += Number(curr.baseline || 0);
           acc[t].predicted += Number(curr.predicted || 0);
           return acc;
         }, {});
-        
-        const dayOrder = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
         const monthOrder = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-        const mapped = Object.values(grouped).sort((a: any, b: any) => {
+        const dayOrder = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+        const sparseData = Object.values(grouped).sort((a: any, b: any) => {
           if (dayOrder.includes(a.time) && dayOrder.includes(b.time)) {
             return dayOrder.indexOf(a.time) - dayOrder.indexOf(b.time);
           }
@@ -174,11 +186,14 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
             return monthOrder.indexOf(a.time) - monthOrder.indexOf(b.time);
           }
           return a.time.localeCompare(b.time);
-        });
-        
-        setActiveData(mapped);
+        }) as TimePoint[];
+
+        if (sliderIndex >= 2 && sliderIndex <= 5) {
+          setActiveData(generateDenseData(sparseData, sliderIndex));
+        } else {
+          setActiveData(sparseData);
+        }
       } else {
-        // Fallback to dense generator if no data
         const rawData = CHART_DATASETS[sliderIndex];
         setActiveData(generateDenseData(rawData, sliderIndex));
       }
@@ -261,7 +276,11 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
               key="y-axis"
               stroke="#6b7280"
               style={{ fontSize: '12px', fontFamily: 'system-ui, -apple-system, sans-serif' }}
-              domain={[yMin, yMax]}
+              domain={
+                sliderIndex >= 2
+                  ? [(dataMin: number) => Math.max(0, Math.floor(dataMin * 0.95)), (dataMax: number) => Math.ceil(dataMax * 1.05)]
+                  : [yMin, yMax]
+              }
               tickCount={9}
               tickFormatter={(v: number) =>
                 v >= 1_000_000
