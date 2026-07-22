@@ -7,6 +7,7 @@ A comprehensive Next.js web application designed to monitor and manage ground op
 - **Decision Intelligence & Predictive Analytics:** AI-powered passenger volume forecasting across multiple time horizons (24 Hours, 1 Week, Quarters 1–4, 1 Year) with dynamic headroom and capacity breach monitoring.
 - **Real-Time Sync:** Uses Supabase Realtime to instantly update when ground staff acknowledge or complete tasks via the mobile app.
 - **Protocol Management:** Command center operators can review completed protocols and archive them, which automatically removes them from the active database and syncs with all ground staff apps.
+- **Prescriptive Protocols & Recommended Actions:** Automatically maps station surge levels and active environmental/operational triggers to official APTA standards (`APTA-01` through `APTA-06`). Displays comprehensive APTA standard document scope descriptions and contextual trigger reasons (e.g. `[Weather Trigger]`, `[Academic Trigger]`) instead of generic labels, sourced directly from the database's `"APTA"` schema (`apta_protocols` and `apta_protocols_tactics`).
 - **Data Visualization & Analytics:** Interactive multi-horizon charts integrated directly with Supabase `"Analytics"` views (`predictive_passenger_volume_forecast_1y`, `24h`, `1w`) featuring dynamic scale fitting and capacity benchmarking (Hourly, Daily, Monthly limits).
 
 ## Tech Stack
