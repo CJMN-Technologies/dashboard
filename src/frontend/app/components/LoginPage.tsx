@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { motion } from 'motion/react';
-import { Eye, EyeOff, Shield, AlertCircle, Train } from 'lucide-react';
+import { motion, AnimatePresence } from 'motion/react';
+import { Eye, EyeOff, Shield, AlertCircle, Train, XCircle } from 'lucide-react';
 import logoImage from '../../assets/51a2e10862f1e2c14e3d10c41955bad7b6a0b15d.png';
 import backgroundImage from '../../imports/image.png';
 import { supabase } from '../../../backend/supabase';
@@ -16,6 +16,8 @@ export function LoginPage({ onLogin }: LoginPageProps) {
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [shake, setShake] = useState(false);
+  const [showAccessDenied, setShowAccessDenied] = useState(false);
+  const [rejectedRole, setRejectedRole] = useState('');
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -30,7 +32,7 @@ export function LoginPage({ onLogin }: LoginPageProps) {
       return;
     }
 
-    const { error: authError } = await supabase.auth.signInWithPassword({
+    const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
       email: username,
       password: password,
     });
@@ -40,6 +42,31 @@ export function LoginPage({ onLogin }: LoginPageProps) {
       setIsLoading(false);
       setShake(true);
       setTimeout(() => setShake(false), 600);
+      return;
+    }
+
+    // RBAC Check
+    const { data: roleData, error: roleError } = await supabase
+      .schema('iam')
+      .from('users')
+      .select('role')
+      .eq('auth_user_id', authData.user.id)
+      .single();
+
+    if (roleError || !roleData) {
+      await supabase.auth.signOut();
+      setError('Failed to verify user permissions.');
+      setIsLoading(false);
+      setShake(true);
+      setTimeout(() => setShake(false), 600);
+      return;
+    }
+
+    if (roleData.role !== 'Command Center Officer') {
+      await supabase.auth.signOut();
+      setRejectedRole(roleData.role || 'Unknown Role');
+      setShowAccessDenied(true);
+      setIsLoading(false);
       return;
     }
 
@@ -236,6 +263,43 @@ export function LoginPage({ onLogin }: LoginPageProps) {
           © 2026 CJMN Technologies
         </motion.p>
       </div>
+
+      {/* Access Denied Modal */}
+      <AnimatePresence>
+        {showAccessDenied && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+              onClick={() => setShowAccessDenied(false)}
+            />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 20 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 20 }}
+              className="relative bg-white rounded-2xl shadow-2xl p-8 max-w-md w-full flex flex-col items-center text-center z-10"
+            >
+              <div className="w-16 h-16 bg-red-100 text-red-500 rounded-full flex items-center justify-center mb-6 border-4 border-red-50 shadow-inner">
+                <XCircle className="w-8 h-8" />
+              </div>
+              <h2 className="text-2xl font-bold text-gray-900 mb-2">Access Denied</h2>
+              <p className="text-gray-600 mb-8 text-sm leading-relaxed">
+                Your account is registered as a <span className="font-bold text-[#4B0082] px-1 py-0.5 bg-purple-50 rounded">{rejectedRole}</span>. 
+                <br className="mb-2" />
+                You are not authorized to access the Command Center Dashboard. Please use the appropriate platform for your operational role.
+              </p>
+              <button
+                onClick={() => setShowAccessDenied(false)}
+                className="w-full py-3 rounded-xl bg-[#4B0082] hover:bg-[#3a0066] active:bg-[#2d004f] text-white font-semibold text-sm transition-all shadow-[0_4px_12px_rgba(75,0,130,0.3)] hover:shadow-[0_6px_18px_rgba(75,0,130,0.4)]"
+              >
+                Acknowledge & Return
+              </button>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
 
       {/* Shake keyframe */}
       <style>{`

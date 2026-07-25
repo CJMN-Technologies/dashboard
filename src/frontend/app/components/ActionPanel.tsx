@@ -133,9 +133,9 @@ export function ActionPanel() {
          const protocolMap = new Map<string, ActionProtocol>();
          stationData.forEach(d => {
            const title = d.active_action || 'Standard Protocol';
-           const desc = d.protocol_description 
-              ? (d.active_context && d.active_context !== 'General' ? `[${d.active_context} Trigger] ${d.protocol_description}` : d.protocol_description)
-              : (d.official_title || (d.active_context && d.active_context !== 'General' ? `Triggered by ${d.active_context}` : 'Standard Operating Procedure'));
+           const desc = d.active_context && d.active_context !== 'General' 
+              ? `Action suggested due to active event: ${d.active_context}`
+              : 'Action suggested based on standard baseline operating parameters';
            const step = `${d.task_name}: ${d.action_details}`;
            
            if (!protocolMap.has(title)) {
