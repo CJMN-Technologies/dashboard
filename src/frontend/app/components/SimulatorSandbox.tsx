@@ -303,7 +303,7 @@ export function SimulatorSandbox() {
     else if (incidentType.includes('Class') || incidentType.includes('University')) p_academic_score = mag;
     else p_civic_score = mag;
 
-    const { data, error } = await supabase.rpc('predictive_what_if_scenario_simulator', {
+    const { data, error } = await supabase.schema('Analytics').rpc('predictive_what_if_scenario_simulator', {
       p_station_name: selectedStation.replace(' Station', ''),
       p_day_of_week: new Date().getDay() || 1, // Default to Monday if Sunday (0)
       p_hour_period: startTime,
