@@ -54,6 +54,11 @@ export function LoginPage({ onLogin }: LoginPageProps) {
       .single();
 
     if (roleError || !roleData) {
+      await supabase.schema('iam').rpc('log_audit_event', {
+        p_action: 'System Login',
+        p_target: 'Command Center Dashboard',
+        p_result: 'error'
+      });
       await supabase.auth.signOut();
       setError('Failed to verify user permissions.');
       setIsLoading(false);
@@ -63,12 +68,23 @@ export function LoginPage({ onLogin }: LoginPageProps) {
     }
 
     if (roleData.role !== 'Command Center Officer') {
+      await supabase.schema('iam').rpc('log_audit_event', {
+        p_action: 'System Login',
+        p_target: 'Command Center Dashboard',
+        p_result: 'error'
+      });
       await supabase.auth.signOut();
       setRejectedRole(roleData.role || 'Unknown Role');
       setShowAccessDenied(true);
       setIsLoading(false);
       return;
     }
+
+    await supabase.schema('iam').rpc('log_audit_event', {
+      p_action: 'System Login',
+      p_target: 'Command Center Dashboard',
+      p_result: 'success'
+    });
 
     onLogin();
   };

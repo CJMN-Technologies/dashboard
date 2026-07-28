@@ -91,7 +91,15 @@ export default function App() {
             className="h-screen flex flex-col bg-gray-50 text-gray-900 font-['Inter'] overflow-hidden"
           >
             {/* Header */}
-            <Header onLogout={() => setIsAuthenticated(false)} />
+            <Header onLogout={async () => {
+              await supabase.schema('iam').rpc('log_audit_event', {
+                p_action: 'System Logout',
+                p_target: 'Command Center Dashboard',
+                p_result: 'success'
+              });
+              await supabase.auth.signOut();
+              setIsAuthenticated(false);
+            }} />
 
             {/* Main Dashboard with Tabs */}
             <div className="flex-1 min-h-0 p-4 flex flex-col">
