@@ -125,8 +125,14 @@ export function ActionPanel() {
   }, []);
 
   const fetchProtocols = useCallback(async () => {
-    const { data } = await supabase.schema('Analytics').from('prescriptive_active_checklists').select('*');
-    if (data) {
+    const [{ data: checklistData }, { data: routeMapData }] = await Promise.all([
+      supabase.schema('Analytics').from('prescriptive_active_checklists').select('*'),
+      supabase.schema('Analytics').from('predictive_topological_route_map').select('*')
+    ]);
+
+    const data = checklistData || [];
+
+    if (data || routeMapData) {
       const newStations = STATIONS.map(st => {
          const stationData = data.filter(d => d.station_name === st.name || d.station_name.includes(st.name.split('-')[0]) || st.name.includes(d.station_name));
          
@@ -140,7 +146,7 @@ export function ActionPanel() {
            
            if (!protocolMap.has(title)) {
              protocolMap.set(title, {
-               id: `${st.id}-${title.replace(/\\s+/g, '-')}`,
+               id: `${st.id}-${title.replace(/\s+/g, '-')}`,
                title: title,
                description: desc,
                substeps: [],
@@ -163,11 +169,39 @@ export function ActionPanel() {
            if (d.capacity_utilization > maxUtil) maxUtil = d.capacity_utilization;
          });
          
+         // Cross-reference with predictive_topological_route_map across all flow directions (entry/exit) using normalized string matching
+         const cleanStr = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+         const stationRouteRows = routeMapData?.filter(r => {
+           const rClean = cleanStr(r.station_name || '');
+           const rIdClean = cleanStr(r.station_id || '');
+           const stClean = cleanStr(st.name || '');
+           const stIdClean = cleanStr(st.id || '');
+           return rClean === stClean || rIdClean === stIdClean || stClean.includes(rClean) || rClean.includes(stClean);
+         }) || [];
+
+         let isRouteCritical = false;
+         let isRouteWarning = false;
+         let maxRouteCapacity = 0;
+
+         stationRouteRows.forEach(r => {
+           if (r.status_classification === 'Critical') isRouteCritical = true;
+           if (r.status_classification === 'Warning') isRouteWarning = true;
+           const cap = Number(r.capacity_percentage || 0);
+           if (cap > maxRouteCapacity) maxRouteCapacity = cap;
+         });
+
          let status: 'urgent' | 'warning' | 'normal' = 'normal';
          let statusText = 'No Active Alerts';
-         if (maxUtil >= 85) { status = 'urgent'; statusText = 'Critical Surge'; }
-         else if (maxUtil >= 75) { status = 'warning'; statusText = 'Elevated Load'; }
-         else if (protocols.length > 0) { statusText = 'Active Protocols'; }
+
+         if (maxUtil >= 90 || isRouteCritical || maxRouteCapacity >= 90) {
+           status = 'urgent';
+           statusText = 'Critical Surge';
+         } else if (maxUtil >= 80 || isRouteWarning || maxRouteCapacity >= 80) {
+           status = 'warning';
+           statusText = 'Elevated Load';
+         } else if (protocols.length > 0) {
+           statusText = 'Active Protocols';
+         }
          
          return { ...st, protocols, status, statusText };
       });
@@ -297,13 +331,6 @@ export function ActionPanel() {
             <ShieldAlert className="w-5 h-5" />
             Recommended Actions
           </h2>
-          <button
-            onClick={refreshData}
-            className="flex items-center justify-center p-1.5 rounded-full bg-[#4B0082]/10 hover:bg-[#4B0082]/20 transition-colors mr-2"
-            title="Refresh Data"
-          >
-            <RefreshCw className="w-4 h-4 text-[#4B0082]" />
-          </button>
         </div>
         <p className="text-[11px] text-gray-500 font-medium">
           Automated protocol suggestions prioritized by station capacity, passenger surge levels, and real-time urban triggers.
@@ -338,9 +365,9 @@ export function ActionPanel() {
                   `}
                 >
                   <div className={`w-1.5 h-full absolute left-0 top-0 ${colors.bg}`} />
-                  <div className="pl-2 pr-1 flex-1 min-w-0 flex flex-col">
-                    <div className="flex items-center gap-1">
-                      <span className={`text-[11px] font-bold truncate ${isSelected ? 'text-[#4B0082]' : 'text-gray-800'}`}>
+                  <div className="pl-2 pr-1 flex-1 min-w-0 flex flex-col overflow-hidden">
+                    <div className="flex items-center gap-1 min-w-0">
+                      <span className={`text-[11px] font-bold truncate min-w-0 flex-1 ${isSelected ? 'text-[#4B0082]' : 'text-gray-800'}`}>
                         {station.name}
                       </span>
                       {(() => {

@@ -102,26 +102,26 @@ export default function App() {
             }} />
 
             {/* Main Dashboard with Tabs */}
-            <div className="flex-1 min-h-0 p-4 flex flex-col">
+            <div className="flex-1 min-h-0 p-3 sm:p-4 flex flex-col overflow-y-auto slim-scroll">
               <Tabs defaultValue="live" className="w-full flex flex-col flex-1 min-h-0 gap-0">
-                <TabsList className="flex w-full max-w-5xl mx-auto mb-4 bg-white border border-[#F2F2F2] shadow-[0_2px_12px_rgba(0,0,0,0.04)] rounded-lg p-1.5 h-auto gap-2 shrink-0 overflow-x-auto hide-scrollbar">
+                <TabsList className="flex w-full max-w-5xl mx-auto mb-4 bg-white border border-[#F2F2F2] shadow-[0_2px_12px_rgba(0,0,0,0.04)] rounded-lg p-1.5 h-auto gap-1.5 sm:gap-2 shrink-0 overflow-x-auto hide-scrollbar">
                   <TabsTrigger
                     value="live"
-                    className="flex flex-1 items-center justify-center gap-2 px-3 py-2.5 rounded-lg bg-[#FFFFFF] text-[#2F2F2F] border border-[#D1D1D6] data-[state=active]:bg-[#702963] data-[state=active]:text-[#FFFFFF] data-[state=active]:border-[#702963] data-[state=active]:font-bold text-sm font-medium transition-all h-auto font-['Inter'] whitespace-nowrap"
+                    className="flex flex-1 items-center justify-center gap-1.5 sm:gap-2 px-2 sm:px-3 py-2 rounded-lg bg-[#FFFFFF] text-[#2F2F2F] border border-[#D1D1D6] data-[state=active]:bg-[#702963] data-[state=active]:text-[#FFFFFF] data-[state=active]:border-[#702963] data-[state=active]:font-bold text-xs sm:text-sm font-medium transition-all h-auto font-['Inter'] whitespace-nowrap shrink-0 sm:shrink"
                   >
                     <LayoutDashboard className="w-4 h-4 shrink-0 text-inherit" />
                     <span>Live Monitoring</span>
                   </TabsTrigger>
                   <TabsTrigger
                     value="predictive"
-                    className="flex flex-1 items-center justify-center gap-2 px-3 py-2.5 rounded-lg bg-[#FFFFFF] text-[#2F2F2F] border border-[#D1D1D6] data-[state=active]:bg-[#702963] data-[state=active]:text-[#FFFFFF] data-[state=active]:border-[#702963] data-[state=active]:font-bold text-sm font-medium transition-all h-auto font-['Inter'] whitespace-nowrap"
+                    className="flex flex-1 items-center justify-center gap-1.5 sm:gap-2 px-2 sm:px-3 py-2 rounded-lg bg-[#FFFFFF] text-[#2F2F2F] border border-[#D1D1D6] data-[state=active]:bg-[#702963] data-[state=active]:text-[#FFFFFF] data-[state=active]:border-[#702963] data-[state=active]:font-bold text-xs sm:text-sm font-medium transition-all h-auto font-['Inter'] whitespace-nowrap shrink-0 sm:shrink"
                   >
                     <Brain className="w-4 h-4 shrink-0 text-inherit" />
                     <span>Decision Intelligence</span>
                   </TabsTrigger>
                   <TabsTrigger
                     value="simulator"
-                    className="flex flex-1 items-center justify-center gap-2 px-3 py-2.5 rounded-lg bg-[#FFFFFF] text-[#2F2F2F] border border-[#D1D1D6] data-[state=active]:bg-[#702963] data-[state=active]:text-[#FFFFFF] data-[state=active]:border-[#702963] data-[state=active]:font-bold text-sm font-medium transition-all h-auto font-['Inter'] whitespace-nowrap"
+                    className="flex flex-1 items-center justify-center gap-1.5 sm:gap-2 px-2 sm:px-3 py-2 rounded-lg bg-[#FFFFFF] text-[#2F2F2F] border border-[#D1D1D6] data-[state=active]:bg-[#702963] data-[state=active]:text-[#FFFFFF] data-[state=active]:border-[#702963] data-[state=active]:font-bold text-xs sm:text-sm font-medium transition-all h-auto font-['Inter'] whitespace-nowrap shrink-0 sm:shrink"
                   >
                     <GitBranch className="w-4 h-4 shrink-0 text-inherit" />
                     <span>Scenario Simulator</span>
@@ -130,16 +130,16 @@ export default function App() {
 
                 {/* Live Monitoring Tab */}
                 <TabsContent value="live" className="min-h-0 mt-0 flex-1 overflow-y-auto pr-1 slim-scroll">
-                  <div className="grid grid-cols-1 xl:grid-cols-5 gap-4 items-start pb-4">
+                  <div className="grid grid-cols-1 lg:grid-cols-5 gap-4 items-start pb-4">
                     {/* Left Column: Metrics & Map */}
-                    <div className="xl:col-span-3 flex flex-col gap-4">
+                    <div className="lg:col-span-3 flex flex-col gap-4">
                       <MetricsBar />
                       <div className="h-[700px]">
                         <StationMap />
                       </div>
                     </div>
                     {/* Right Column: Urban Trigger Feed */}
-                    <div className="xl:col-span-2">
+                    <div className="lg:col-span-2">
                       <UrbanTriggerFeed />
                     </div>
                   </div>

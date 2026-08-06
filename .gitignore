@@ -5,3 +5,6 @@ dist
 .turbo
 .env
 .env.local
+command_center_integration.md
+*.tsbuildinfo
+dashboard_screenshots

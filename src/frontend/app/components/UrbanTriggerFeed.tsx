@@ -10,12 +10,21 @@ export function UrbanTriggerFeed() {
 
   useEffect(() => {
     const fetchTriggers = async () => {
-      const { data, error } = await supabase.schema('Analytics').from('descriptive_live_event_feed').select('*').order('time', { ascending: false });
-      if (!error && data) {
-        setTriggers(data);
-        setLastUpdate(new Date());
-      } else if (error) {
-        console.error("Error fetching live feed:", error);
+      try {
+        const { data, error } = await supabase
+          .schema('Analytics')
+          .from('descriptive_live_event_feed')
+          .select('*')
+          .order('time', { ascending: false });
+
+        if (!error && data) {
+          setTriggers(data);
+          setLastUpdate(new Date());
+        } else if (error) {
+          console.error("Error fetching live feed:", error);
+        }
+      } catch (err) {
+        console.error("Error fetching live event feed:", err);
       }
     };
 
@@ -25,7 +34,7 @@ export function UrbanTriggerFeed() {
   }, []);
 
   const getBadgeStyle = (urgency: string) => {
-    switch (urgency) {
+    switch (urgency?.toLowerCase()) {
       case 'high':
       case 'critical':
         return { backgroundColor: '#FF0000', color: '#FFFFFF' };
@@ -42,7 +51,7 @@ export function UrbanTriggerFeed() {
   };
 
   const getBadgeLabel = (urgency: string) => {
-    switch (urgency) {
+    switch (urgency?.toLowerCase()) {
       case 'high':
       case 'critical':
         return 'CRITICAL';
@@ -54,7 +63,7 @@ export function UrbanTriggerFeed() {
         return 'LOW';
       case 'resolved':
       default:
-        return 'RESOLVED';
+        return 'INFORMATIONAL';
     }
   };
 
@@ -185,7 +194,7 @@ export function UrbanTriggerFeed() {
         </div>
 
         {/* Row 3: Source filters — subtle, secondary */}
-        <div className="flex items-center justify-center gap-1.5 flex-wrap mb-3">
+        <div className="flex items-center justify-start sm:justify-center gap-1.5 overflow-x-auto hide-scrollbar mb-3 pb-0.5">
           <span className="text-[9px] font-bold text-slate-400 uppercase tracking-widest mr-1 shrink-0">
             Sources:
           </span>
@@ -219,81 +228,164 @@ export function UrbanTriggerFeed() {
       {/* Feed list */}
       <div className="flex-1 min-h-0 overflow-y-auto pr-2 event-feed-scroll">
         <div className="space-y-3">
-          {[...triggers]
-            .filter(t => {
-              const urgencyMatch = activeFilter === 'ALL' || getBadgeLabel(t.urgency) === activeFilter;
-              const sourceMatch =
-                activeSourceFilter === 'ALL' ||
-                t.source_type === activeSourceFilter;
-              const validSource = t.source_type === 'mobile-app' || t.source_type === 'lgu' || t.source_type === 'pagasa' || t.source_type === 'institution';
-              return urgencyMatch && sourceMatch && validSource;
-            })
-            .sort((a, b) => {
-              const urgencyWeight: Record<string, number> = {
-                critical: 3, high: 3,
-                warning: 2, medium: 2,
-                low: 1, informational: 1
-              };
-              const aWeight = urgencyWeight[a.urgency.toLowerCase()] || 0;
-              const bWeight = urgencyWeight[b.urgency.toLowerCase()] || 0;
-              return bWeight - aWeight;
-            })
-            .map((trigger, index) => {
-              const meta = getSourceMeta(trigger.source_type);
-              const isMobileOrGround = trigger.source_type === 'mobile-app' || trigger.source_type === 'ground-staff';
-              const showSourceChip = trigger.source_type === 'mobile-app' || trigger.source_type === 'lgu' || trigger.source_type === 'pagasa' || trigger.source_type === 'institution';
+          {(() => {
+            // Group triggers by event signature (source_type + source + cleanMessage + urgency)
+            const map = new Map<string, {
+              key: string;
+              trigger_id: string;
+              source_type: string;
+              source: string;
+              cleanMessage: string;
+              urgency: string;
+              time: string;
+              stations: string[];
+              source_url?: string;
+              description?: string;
+            }>();
 
-              return (
-                <div
-                  key={`trigger-${trigger.trigger_id || index}-${trigger.time}`}
-                  className={`rounded-[8px] border border-[#E5E7EB] p-4 transition-all cursor-default shadow-sm hover:shadow-md ${meta.cardAccent} ${meta.cardBg}`}
-                >
-                  {/* Top row: message as title + urgency badge */}
-                  <div className="flex items-start justify-between mb-2 gap-3">
-                    <p className="text-[13px] font-bold text-slate-900 leading-snug flex-1">
-                      {trigger.message}
-                    </p>
-                    <span
-                      className="px-2.5 py-1 rounded-[4px] text-[10px] tracking-widest uppercase font-bold shrink-0"
-                      style={getBadgeStyle(trigger.urgency)}
-                    >
-                      {getBadgeLabel(trigger.urgency)}
-                    </span>
-                  </div>
+            triggers.forEach(t => {
+              let cleanMessage = t.message || '';
+              if (cleanMessage.startsWith('Station: ')) {
+                const dashIndex = cleanMessage.indexOf(' - ');
+                if (dashIndex !== -1) {
+                  cleanMessage = cleanMessage.substring(dashIndex + 3).trim();
+                }
+              }
 
-                  <div className="flex items-center gap-1.5 flex-wrap mb-2">
-                    {showSourceChip && (
-                      <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[9px] font-bold uppercase tracking-wider shrink-0 ${meta.chipBg} ${meta.chipBorder} ${meta.chipText}`}>
-                        <meta.Icon className="w-2.5 h-2.5" />
-                        {meta.label}
+              const groupKey = `${t.source_type}||${t.source}||${cleanMessage}||${t.urgency}`;
+
+              const stationList = t.station_name ? t.station_name.split(',').map((s: string) => s.trim()).filter(Boolean) : [];
+
+              if (!map.has(groupKey)) {
+                map.set(groupKey, {
+                  key: groupKey,
+                  trigger_id: t.trigger_id,
+                  source_type: t.source_type || 'lgu',
+                  source: t.source || 'Urban Advisory',
+                  cleanMessage,
+                  urgency: t.urgency || 'warning',
+                  time: t.time || new Date().toISOString(),
+                  stations: stationList,
+                  source_url: t.source_url,
+                  description: t.description
+                });
+              } else {
+                const existing = map.get(groupKey)!;
+                stationList.forEach(st => {
+                  if (!existing.stations.includes(st)) {
+                    existing.stations.push(st);
+                  }
+                });
+                if (new Date(t.time) > new Date(existing.time)) {
+                  existing.time = t.time;
+                }
+                
+                // Prioritize capturing any non-empty source_url and the richest description
+                if (!existing.source_url && t.source_url) {
+                  existing.source_url = t.source_url;
+                }
+                if (!existing.description && t.description) {
+                  existing.description = t.description;
+                  existing.trigger_id = t.trigger_id;
+                  if (t.source_url) existing.source_url = t.source_url;
+                } else if (existing.description && t.description && t.description.length > existing.description.length) {
+                  existing.description = t.description;
+                  existing.trigger_id = t.trigger_id;
+                  if (t.source_url) existing.source_url = t.source_url;
+                }
+              }
+            });
+
+            const groupedTriggers = Array.from(map.values());
+
+            return groupedTriggers
+              .filter(t => {
+                const urgencyMatch = activeFilter === 'ALL' || getBadgeLabel(t.urgency) === activeFilter;
+                const sourceMatch =
+                  activeSourceFilter === 'ALL' ||
+                  t.source_type === activeSourceFilter;
+                return urgencyMatch && sourceMatch;
+              })
+              .sort((a, b) => {
+                const urgencyWeight: Record<string, number> = {
+                  critical: 3, high: 3,
+                  warning: 2, medium: 2,
+                  low: 1, informational: 1
+                };
+                const aWeight = urgencyWeight[a.urgency.toLowerCase()] || 0;
+                const bWeight = urgencyWeight[b.urgency.toLowerCase()] || 0;
+                return bWeight - aWeight;
+              })
+              .map((trigger, index) => {
+                const meta = getSourceMeta(trigger.source_type);
+                const showSourceChip = trigger.source_type === 'mobile-app' || trigger.source_type === 'lgu' || trigger.source_type === 'pagasa' || trigger.source_type === 'institution';
+
+                return (
+                  <div
+                    key={`trigger-${trigger.key || index}-${trigger.time}`}
+                    className={`rounded-[8px] border border-[#E5E7EB] p-4 transition-all cursor-default shadow-sm hover:shadow-md ${meta.cardAccent} ${meta.cardBg}`}
+                  >
+                    {/* Top row: clean message as title + urgency badge */}
+                    <div className="flex items-start justify-between mb-2 gap-3">
+                      <p className="text-[13px] font-bold text-slate-900 leading-snug flex-1">
+                        {trigger.cleanMessage}
+                      </p>
+                      <span
+                        className="px-2.5 py-1 rounded-[4px] text-[10px] tracking-widest uppercase font-bold shrink-0"
+                        style={getBadgeStyle(trigger.urgency)}
+                      >
+                        {getBadgeLabel(trigger.urgency)}
                       </span>
-                    )}
-                    <span className="text-[11px] text-slate-500 font-semibold truncate">
-                      {trigger.source_type === 'mobile-app'
-                        ? trigger.source.replace(/^Mobile App \(/, '').replace(/\)$/, '')
-                        : trigger.source_type === 'pagasa'
-                        ? 'Weather API'
-                        : trigger.source}
-                    </span>
-                    {trigger.source_type === 'ground-staff' && (
-                      <CheckCircle2 className="w-3 h-3 shrink-0" style={{ color: '#16A34A' }} />
-                    )}
-                  </div>
+                    </div>
 
-                  {/* Footer */}
-                  <div className="flex items-center gap-2">
-                    <span className="text-[11px] text-slate-400 font-mono font-semibold">
-                      {new Date(trigger.time).toLocaleTimeString()}
-                    </span>
-                    {trigger.station_name && (
-                      <span className="text-[9px] font-mono font-bold text-indigo-400/80 tracking-widest uppercase">
-                        · {trigger.station_name}
+                    <div className="flex items-center gap-1.5 flex-wrap mb-2">
+                      {showSourceChip && (
+                        <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[9px] font-bold uppercase tracking-wider shrink-0 ${meta.chipBg} ${meta.chipBorder} ${meta.chipText}`}>
+                          <meta.Icon className="w-2.5 h-2.5" />
+                          {meta.label}
+                        </span>
+                      )}
+                      <span className="text-[11px] text-slate-500 font-semibold truncate">
+                        {trigger.source_type === 'mobile-app'
+                          ? trigger.source.replace(/^Mobile App \(/, '').replace(/\)$/, '')
+                          : trigger.source_type === 'pagasa'
+                          ? 'Weather API'
+                          : trigger.source}
                       </span>
+                    </div>
+
+                    {/* Affected Stations Pill List */}
+                    {trigger.stations.length > 0 && (
+                      <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center gap-1.5 flex-wrap">
+                        <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider shrink-0">
+                          Affected Stations ({trigger.stations.length}):
+                        </span>
+                        {trigger.stations.map((st) => (
+                          <span
+                            key={st}
+                            className="px-2 py-0.5 rounded-[4px] bg-slate-100 border border-slate-200 text-[10px] font-bold text-slate-700 tracking-wide"
+                          >
+                            {st}
+                          </span>
+                        ))}
+                      </div>
                     )}
+
+                    {/* Footer */}
+                    <div className="flex items-center gap-2 mt-2">
+                      <span className="text-[10px] text-slate-400 font-mono font-semibold">
+                        {new Date(trigger.time).toLocaleTimeString('en-PH', {
+                          timeZone: 'Asia/Manila',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                          hour12: true,
+                        })}
+                      </span>
+                    </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              });
+          })()}
         </div>
       </div>
     </div>

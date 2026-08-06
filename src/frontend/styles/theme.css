@@ -17,6 +17,20 @@
   font-family: "Inter", sans-serif !important;
 }
 
+/* Hide Next.js dev indicator overlay (N badge) */
+nextjs-portal,
+[data-nextjs-toast-wrapper],
+[data-nextjs-toast],
+div[data-nextjs-toast-wrapper],
+div[data-nextjs-toast],
+#next-logo,
+#__next-build-watcher {
+  display: none !important;
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
 /* Titles (Header Text) - Inter Bold 20px */
 h1, 
 .text-xl, 

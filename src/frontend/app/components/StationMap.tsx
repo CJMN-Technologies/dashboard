@@ -33,6 +33,24 @@ const DOT_R = 26;
 const TERMINAL_R = 31;
 const LABEL_DIST = 68;
 
+/* ── LRTA Official Station Schedules & Last Train Times ───────────────────── */
+const STATION_SCHEDULES: Record<string, { lastEastbound: string; lastWestbound: string; gatesClose: string; closingHour: number; closingMin: number }> = {
+  'Recto':                { lastEastbound: '9:30 PM', lastWestbound: '— (Terminal)', gatesClose: '9:35 PM', closingHour: 21, closingMin: 35 },
+  'Legarda':              { lastEastbound: '9:33 PM', lastWestbound: '9:33 PM',     gatesClose: '9:38 PM', closingHour: 21, closingMin: 38 },
+  'Pureza':               { lastEastbound: '9:36 PM', lastWestbound: '9:30 PM',     gatesClose: '9:41 PM', closingHour: 21, closingMin: 41 },
+  'V. Mapa':              { lastEastbound: '9:39 PM', lastWestbound: '9:27 PM',     gatesClose: '9:44 PM', closingHour: 21, closingMin: 44 },
+  'J. Ruiz':              { lastEastbound: '9:42 PM', lastWestbound: '9:24 PM',     gatesClose: '9:47 PM', closingHour: 21, closingMin: 47 },
+  'Gilmore':              { lastEastbound: '9:45 PM', lastWestbound: '9:21 PM',     gatesClose: '9:50 PM', closingHour: 21, closingMin: 50 },
+  'Betty Go-Belmonte':    { lastEastbound: '9:47 PM', lastWestbound: '9:19 PM',     gatesClose: '9:52 PM', closingHour: 21, closingMin: 52 },
+  'Araneta Center-Cubao': { lastEastbound: '9:50 PM', lastWestbound: '9:16 PM',     gatesClose: '9:55 PM', closingHour: 21, closingMin: 55 },
+  'Araneta Center Cubao': { lastEastbound: '9:50 PM', lastWestbound: '9:16 PM',     gatesClose: '9:55 PM', closingHour: 21, closingMin: 55 },
+  'Anonas':               { lastEastbound: '9:53 PM', lastWestbound: '9:13 PM',     gatesClose: '9:58 PM', closingHour: 21, closingMin: 58 },
+  'Katipunan':            { lastEastbound: '9:56 PM', lastWestbound: '9:10 PM',     gatesClose: '10:01 PM', closingHour: 22, closingMin: 1 },
+  'Santolan':             { lastEastbound: '10:00 PM', lastWestbound: '9:06 PM',    gatesClose: '10:05 PM', closingHour: 22, closingMin: 5 },
+  'Marikina-Pasig':       { lastEastbound: '10:03 PM', lastWestbound: '9:03 PM',    gatesClose: '10:08 PM', closingHour: 22, closingMin: 8 },
+  'Antipolo':             { lastEastbound: '— (Terminal)', lastWestbound: '9:00 PM', gatesClose: '10:15 PM', closingHour: 22, closingMin: 15 },
+};
+
 export function StationMap() {
   const [stations, setStations] = useState<any[]>(LRT2_STATIONS);
   const [hoveredStation, setHoveredStation] = useState<any | null>(null);
@@ -42,16 +60,41 @@ export function StationMap() {
     const fetchStations = async () => {
       const { data } = await supabase.schema('Analytics').from('predictive_topological_route_map').select('*');
       if (data) {
+        const cleanStr = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
         const updatedStations = LRT2_STATIONS.map(mockStation => {
-          const liveData = data.find(d => d.station_name.toLowerCase() === mockStation.name.toLowerCase() || d.station_id === mockStation.id);
-          if (liveData) {
+          const matchingRows = data.filter(d => {
+            const dClean = cleanStr(d.station_name || '');
+            const dIdClean = cleanStr(d.station_id || '');
+            const mClean = cleanStr(mockStation.name || '');
+            const mIdClean = cleanStr(mockStation.id || '');
+            return dClean === mClean || dIdClean === mIdClean || mClean.includes(dClean) || dClean.includes(mClean);
+          });
+
+          if (matchingRows.length > 0) {
+            let maxCap = 0;
+            let peakRow = matchingRows[0];
+            let isCritical = false;
+            let isWarning = false;
+
+            matchingRows.forEach(row => {
+              const cap = Number(row.capacity_percentage || 0);
+              if (cap > maxCap) {
+                maxCap = cap;
+                peakRow = row;
+              }
+              if (row.status_classification === 'Critical') isCritical = true;
+              if (row.status_classification === 'Warning') isWarning = true;
+            });
+
+            const derivedStatus = (isCritical || maxCap >= 90) ? 'Critical' : (isWarning || maxCap >= 80) ? 'Warning' : 'Normal';
+
             return {
               ...mockStation,
-              currentOccupancy: liveData.current_occupancy,
-              predictedOccupancy: liveData.predicted_occupancy,
-              threshold: liveData.threshold,
-              statusClassification: liveData.status_classification,
-              capacityPercentage: liveData.capacity_percentage,
+              currentOccupancy: peakRow.current_occupancy,
+              predictedOccupancy: peakRow.predicted_occupancy,
+              threshold: peakRow.threshold,
+              statusClassification: derivedStatus,
+              capacityPercentage: Math.round(maxCap),
             };
           }
           return mockStation;
@@ -124,13 +167,14 @@ export function StationMap() {
       </div>
 
       {/* ── Arch Route Map ── */}
-      <div className="relative flex-1 min-h-0 px-3 pb-3 -mt-32">
-        <svg
-          viewBox="-50 -30 1100 790"
-          className="w-full h-full"
-          preserveAspectRatio="xMidYMid meet"
-          style={{ overflow: 'visible' }}
-        >
+      <div className="relative flex-1 min-h-0 px-3 pb-3 -mt-32 overflow-x-auto hide-scrollbar">
+        <div className="w-full h-full min-w-[550px]">
+          <svg
+            viewBox="-50 -30 1100 790"
+            className="w-full h-full"
+            preserveAspectRatio="xMidYMid meet"
+            style={{ overflow: 'visible' }}
+          >
           <defs>
             <path id="arch-motion-path" d={ARCH_PATH} />
           </defs>
@@ -291,47 +335,90 @@ export function StationMap() {
             );
           })}
         </svg>
+        </div>
       </div>
 
       {/* ── Hover Tooltip ── */}
       <AnimatePresence>
         {hoveredStation && (() => {
-          const pct = Number(hoveredStation.capacityPercentage || 0);
+          const pct = Math.round(Number(hoveredStation.capacityPercentage || 0));
           const colors = getStatusColor(hoveredStation.statusClassification);
           return (
             <motion.div
-              className="fixed bg-white rounded-lg p-4 shadow-2xl z-50 pointer-events-none min-w-[220px]"
+              className="fixed bg-[#FAFAFA] text-slate-800 rounded-xl p-3 shadow-2xl z-50 pointer-events-none min-w-[230px] border-2"
               style={{
                 ...getTooltipStyle(),
-                border: `2px solid ${colors.fill}`,
+                borderColor: colors.fill,
               }}
               initial={{ opacity: 0, scale: 0.88, y: 4 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.88 }}
               transition={{ duration: 0.15 }}
             >
-              <div className="absolute top-0 left-0 right-0 h-1 rounded-t-xl" style={{ backgroundColor: colors.fill }} />
-              <h3 className="font-bold text-[#4B0082] mb-2 text-sm mt-1">{hoveredStation.name}</h3>
-              <div className="space-y-1.5 text-xs">
-                <div className="flex justify-between gap-6">
-                  <span className="text-gray-500">Capacity Level</span>
-                  <span className="font-bold" style={{ color: colors.fill }}>
-                    {Math.round(pct)}% — {colors.label}
-                  </span>
-                </div>
-                <div className="flex justify-between gap-6">
-                  <span className="text-gray-500">Forecast Passengers</span>
-                  <span className="font-semibold text-gray-800">
-                    {hoveredStation.predictedOccupancy}/{hoveredStation.threshold}
-                  </span>
-                </div>
-                <div className="flex justify-between gap-6">
-                  <span className="text-gray-500">Live Passengers</span>
-                  <span className="font-medium text-gray-600">
-                    {hoveredStation.currentOccupancy}
-                  </span>
-                </div>
-              </div>
+              {/* Header: Station Name & Badge */}
+              {(() => {
+                const cleanName = hoveredStation.name.replace(' Station', '').trim();
+                const stationThresholdMap: Record<string, number> = {
+                  'Recto': 1200, 'Legarda': 400, 'Pureza': 400, 'V. Mapa': 400, 'J. Ruiz': 400,
+                  'Gilmore': 400, 'Betty Go-Belmonte': 400, 'Araneta Center-Cubao': 1500,
+                  'Araneta Center Cubao': 1500, 'Anonas': 450, 'Katipunan': 500, 'Santolan': 500,
+                  'Marikina-Pasig': 500, 'Antipolo': 600
+                };
+                const defaultThresh = stationThresholdMap[cleanName] || 1200;
+                const threshPax = Number(hoveredStation.threshold || defaultThresh);
+                const predPax = hoveredStation.predictedOccupancy !== undefined && hoveredStation.predictedOccupancy !== null
+                  ? Number(hoveredStation.predictedOccupancy)
+                  : Math.round((pct / 100) * threshPax);
+
+                return (
+                  <>
+                    <div className="flex items-center justify-between pb-2 border-b border-slate-200 mb-2">
+                      <h3 className="font-bold text-slate-900 text-sm leading-none">{hoveredStation.name}</h3>
+                      <span
+                        className="text-[10px] font-extrabold px-2 py-0.5 rounded-full uppercase tracking-wider shrink-0"
+                        style={{
+                          backgroundColor: `${colors.fill}18`,
+                          color: colors.fill,
+                          border: `1px solid ${colors.fill}`,
+                        }}
+                      >
+                        {colors.label}
+                      </span>
+                    </div>
+
+                    {/* Capacity & Volume Breakdown */}
+                    <div className="space-y-1.5">
+                      <div className="flex justify-between items-center text-xs">
+                        <span className="text-slate-500 font-semibold text-[11px]">Predicted Volume</span>
+                        <span className="font-extrabold text-xs" style={{ color: colors.fill }}>
+                          {predPax.toLocaleString()} pax
+                        </span>
+                      </div>
+                      <div className="flex justify-between items-center text-xs">
+                        <span className="text-slate-500 font-semibold text-[11px]">Station Threshold</span>
+                        <span className="font-bold text-xs text-slate-700">
+                          {threshPax.toLocaleString()} pax
+                        </span>
+                      </div>
+                      <div className="flex justify-between items-center text-xs pt-1 border-t border-slate-100">
+                        <span className="text-slate-500 font-semibold text-[11px]">Capacity Usage</span>
+                        <span className="font-bold text-xs" style={{ color: colors.fill }}>
+                          {pct}%
+                        </span>
+                      </div>
+                      <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden border border-slate-300/60 mt-1">
+                        <div
+                          className="h-full rounded-full transition-all duration-300"
+                          style={{
+                            width: `${Math.min(100, pct)}%`,
+                            backgroundColor: colors.fill,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </>
+                );
+              })()}
             </motion.div>
           );
         })()}
