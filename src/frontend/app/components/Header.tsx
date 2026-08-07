@@ -1,13 +1,72 @@
-import { useState } from 'react';
-import { LogOut, AlertCircle } from 'lucide-react';
+import { useState, useEffect, useRef } from 'react';
+import { LogOut, AlertCircle, Key, Lock, CheckCircle, User } from 'lucide-react';
 import logoImage from '../../assets/51a2e10862f1e2c14e3d10c41955bad7b6a0b15d.png';
+import { supabase } from '../../../backend/supabase';
+import { useNetworkStatus } from '../hooks/useNetworkStatus';
 
 interface HeaderProps {
   readonly onLogout: () => void;
 }
 
 export function Header({ onLogout }: HeaderProps) {
+  const isOnline = useNetworkStatus();
   const [showLogoutModal, setShowLogoutModal] = useState(false);
+  const [showUserMenu, setShowUserMenu] = useState(false);
+  const [userEmail, setUserEmail] = useState<string | null>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const getUser = async () => {
+      const { data } = await supabase.auth.getUser();
+      setUserEmail(data.user?.email || null);
+    };
+    getUser();
+    
+    const handleClickOutside = (event: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
+        setShowUserMenu(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
+  // Change Password States
+  const [showPasswordModal, setShowPasswordModal] = useState(false);
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [passwordLoading, setPasswordLoading] = useState(false);
+  const [passwordError, setPasswordError] = useState('');
+  const [passwordSuccess, setPasswordSuccess] = useState('');
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPasswordError('');
+    setPasswordSuccess('');
+
+    if (newPassword !== confirmPassword) {
+      setPasswordError("Passwords do not match.");
+      return;
+    }
+
+    if (newPassword.length < 6) {
+      setPasswordError("Password must be at least 6 characters.");
+      return;
+    }
+
+    setPasswordLoading(true);
+    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    setPasswordLoading(false);
+
+    if (error) {
+      setPasswordError(error.message);
+    } else {
+      setPasswordSuccess("Password updated successfully.");
+      setNewPassword('');
+      setConfirmPassword('');
+      setTimeout(() => setShowPasswordModal(false), 2000);
+    }
+  };
 
   const handleLogoutClick = () => {
     setShowLogoutModal(true);
@@ -24,7 +83,7 @@ export function Header({ onLogout }: HeaderProps) {
 
   return (
     <>
-      <div className="header-container bg-[#4B0082] shadow-[0_4px_16px_rgba(0,0,0,0.12)] relative z-10">
+      <div className="header-container bg-[#4B0082] shadow-[0_4px_16px_rgba(0,0,0,0.12)] relative z-10 flex flex-col">
         {/* Main Navigation Bar - LRTA Purple */}
         <div className="px-4 sm:px-6 py-3 flex items-center justify-between relative">
           <div className="flex items-center gap-3 sm:gap-4 min-w-0">
@@ -47,17 +106,61 @@ export function Header({ onLogout }: HeaderProps) {
               })}
             </div>
 
-            {/* Logout Button */}
-            <button
-              onClick={handleLogoutClick}
-              className="flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg bg-white/10 hover:bg-white/20 active:bg-white/25 border border-white/20 text-white transition-all group shrink-0"
-              title="Logout"
-            >
-              <LogOut className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-              <span className="text-xs sm:text-sm font-medium">Logout</span>
-            </button>
+            {/* Profile Dropdown */}
+            <div className="relative" ref={menuRef}>
+              <button
+                onClick={() => setShowUserMenu(!showUserMenu)}
+                className="flex items-center justify-center w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-white/10 hover:bg-white/20 active:bg-white/25 border border-white/20 text-white transition-all shrink-0"
+                title="Profile Menu"
+              >
+                <User className="w-4 h-4 sm:w-5 sm:h-5" />
+              </button>
+
+              {showUserMenu && (
+                <div className="absolute right-0 mt-2 w-56 rounded-lg bg-white shadow-lg border border-gray-100 overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 duration-200">
+                  <div className="px-4 py-3 border-b border-gray-100 bg-gray-50/50">
+                    <p className="text-xs text-gray-500 font-medium">Logged in as</p>
+                    <p className="text-sm font-bold text-gray-900 truncate" title={userEmail || 'User'}>
+                      {userEmail || 'Loading...'}
+                    </p>
+                  </div>
+                  
+                  <div className="p-1.5">
+                    <button
+                      onClick={() => {
+                        setShowUserMenu(false);
+                        setShowPasswordModal(true);
+                      }}
+                      className="flex items-center gap-2 w-full px-3 py-2 text-sm text-gray-700 font-medium rounded-md hover:bg-indigo-50 hover:text-indigo-700 transition-colors"
+                    >
+                      <Key className="w-4 h-4" />
+                      Change Password
+                    </button>
+                    
+                    <button
+                      onClick={() => {
+                        setShowUserMenu(false);
+                        handleLogoutClick();
+                      }}
+                      className="flex items-center gap-2 w-full px-3 py-2 text-sm text-red-600 font-medium rounded-md hover:bg-red-50 transition-colors mt-0.5"
+                    >
+                      <LogOut className="w-4 h-4" />
+                      Logout
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </div>
+        
+        {/* Offline Indicator Banner */}
+        {!isOnline && (
+          <div className="bg-amber-500 text-white text-xs sm:text-sm font-medium py-1.5 px-4 sm:px-6 flex items-center justify-center gap-2 shadow-inner">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>You are currently offline. Displaying cached data. Some features may be disabled.</span>
+          </div>
+        )}
       </div>
 
       {/* Logout Confirmation Modal */}
@@ -91,6 +194,79 @@ export function Header({ onLogout }: HeaderProps) {
               >
                 Yes
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Change Password Modal */}
+      {showPasswordModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+          <div className="bg-white rounded-lg shadow-[0_24px_64px_rgba(0,0,0,0.35)] w-full max-w-md mx-auto overflow-hidden">
+            {/* Modal Header */}
+            <div className="bg-[#4B0082] px-6 py-4 flex items-center gap-3">
+              <Lock className="w-5 h-5 text-white" />
+              <h2 className="text-white font-bold text-lg">Change Password</h2>
+            </div>
+
+            {/* Modal Content */}
+            <div className="px-6 py-6">
+              <form onSubmit={handleChangePassword} className="flex flex-col gap-4">
+                {passwordError && (
+                  <div className="flex items-start gap-2 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+                    <AlertCircle className="w-4 h-4 text-red-500 mt-0.5 shrink-0" />
+                    <p className="text-red-700 text-sm">{passwordError}</p>
+                  </div>
+                )}
+                {passwordSuccess && (
+                  <div className="flex items-start gap-2 bg-green-50 border border-green-200 rounded-lg px-3 py-2">
+                    <CheckCircle className="w-4 h-4 text-green-500 mt-0.5 shrink-0" />
+                    <p className="text-green-700 text-sm">{passwordSuccess}</p>
+                  </div>
+                )}
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-[#2F2F2F] text-sm font-semibold">New Password</label>
+                  <input
+                    type="password"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    required
+                    className="w-full px-4 py-2 rounded-lg border border-[#D1D1D6] bg-[#FAFAFA] text-sm outline-none focus:ring-2 focus:ring-[#4B0082]/40 focus:border-[#4B0082] transition-all"
+                  />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-[#2F2F2F] text-sm font-semibold">Confirm New Password</label>
+                  <input
+                    type="password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    required
+                    className="w-full px-4 py-2 rounded-lg border border-[#D1D1D6] bg-[#FAFAFA] text-sm outline-none focus:ring-2 focus:ring-[#4B0082]/40 focus:border-[#4B0082] transition-all"
+                  />
+                </div>
+                
+                <div className="flex justify-end gap-3 mt-4">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowPasswordModal(false);
+                      setNewPassword('');
+                      setConfirmPassword('');
+                      setPasswordError('');
+                      setPasswordSuccess('');
+                    }}
+                    className="px-4 py-2 text-sm font-medium text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-lg transition-colors"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={passwordLoading}
+                    className="px-5 py-2 bg-[#4B0082] text-white rounded-lg text-sm font-semibold shadow-md hover:bg-[#3a0066] active:bg-[#2d004f] disabled:opacity-70 flex items-center gap-2"
+                  >
+                    {passwordLoading ? 'Updating...' : 'Update Password'}
+                  </button>
+                </div>
+              </form>
             </div>
           </div>
         </div>

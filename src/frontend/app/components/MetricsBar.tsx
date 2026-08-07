@@ -140,7 +140,7 @@ export function MetricsBar() {
         {/* ── Capacity Levels ── */}
         <div className="flex-1 px-4 py-2 flex flex-col items-center xl:items-start w-full">
           <SectionLabel>Capacity Levels</SectionLabel>
-          <div className="flex flex-wrap items-center justify-between gap-4 w-full max-w-[600px] mt-2">
+          <div className="flex items-center gap-8 w-full mt-2 whitespace-nowrap">
             {[
               { color: '#22C55E', label: 'Normal Baseline', range: '<80%' },
               { color: '#F59E0B', label: 'Warning',         range: '≥80%' },

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Eye, EyeOff, Shield, AlertCircle, Train, XCircle } from 'lucide-react';
 import logoImage from '../../assets/51a2e10862f1e2c14e3d10c41955bad7b6a0b15d.png';
@@ -18,6 +18,51 @@ export function LoginPage({ onLogin }: LoginPageProps) {
   const [shake, setShake] = useState(false);
   const [showAccessDenied, setShowAccessDenied] = useState(false);
   const [rejectedRole, setRejectedRole] = useState('');
+  
+  const [rememberMe, setRememberMe] = useState(false);
+
+  useEffect(() => {
+    const isRemembered = localStorage.getItem('rememberMe') === 'true';
+    setRememberMe(isRemembered);
+    if (isRemembered) {
+      const savedEmail = localStorage.getItem('rememberedEmail');
+      if (savedEmail) {
+        setUsername(savedEmail);
+      }
+    }
+  }, []);
+
+  // Forgot password states
+  const [showForgotPassword, setShowForgotPassword] = useState(false);
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [forgotLoading, setForgotLoading] = useState(false);
+  const [forgotError, setForgotError] = useState('');
+  const [forgotSuccess, setForgotSuccess] = useState('');
+
+  const handleForgotPassword = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setForgotError('');
+    setForgotSuccess('');
+    setForgotLoading(true);
+
+    try {
+      const res = await fetch('/api/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: forgotEmail })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setForgotError(data.error || 'Failed to reset password');
+      } else {
+        setForgotSuccess('Temporary password sent to your email.');
+      }
+    } catch (err) {
+      setForgotError('An unexpected error occurred.');
+    } finally {
+      setForgotLoading(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -85,6 +130,12 @@ export function LoginPage({ onLogin }: LoginPageProps) {
       p_target: 'Command Center Dashboard',
       p_result: 'success'
     });
+
+    if (rememberMe) {
+      localStorage.setItem('rememberedEmail', username);
+    } else {
+      localStorage.removeItem('rememberedEmail');
+    }
 
     onLogin();
   };
@@ -235,12 +286,28 @@ export function LoginPage({ onLogin }: LoginPageProps) {
                 <label className="flex items-center gap-2 cursor-pointer select-none">
                   <input
                     type="checkbox"
+                    checked={rememberMe}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setRememberMe(checked);
+                      if (checked) {
+                        localStorage.setItem('rememberMe', 'true');
+                      } else {
+                        localStorage.removeItem('rememberMe');
+                      }
+                    }}
                     className="w-4 h-4 rounded border-[#D1D1D6] accent-[#4B0082] cursor-pointer"
                   />
                   <span className="text-sm text-[#6B6B7B]">Remember me</span>
                 </label>
                 <button
                   type="button"
+                  onClick={() => {
+                    setShowForgotPassword(true);
+                    setForgotError('');
+                    setForgotSuccess('');
+                    setForgotEmail('');
+                  }}
                   className="text-sm text-[#4B0082] hover:underline font-medium"
                 >
                   Forgot password?
@@ -312,6 +379,78 @@ export function LoginPage({ onLogin }: LoginPageProps) {
               >
                 Acknowledge & Return
               </button>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Forgot Password Modal */}
+      <AnimatePresence>
+        {showForgotPassword && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+              onClick={() => setShowForgotPassword(false)}
+            />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 20 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 20 }}
+              className="relative bg-white rounded-2xl shadow-2xl p-8 max-w-md w-full z-10"
+            >
+              <h2 className="text-2xl font-bold text-gray-900 mb-2">Reset Password</h2>
+              <p className="text-gray-600 mb-6 text-sm">
+                Enter your registered Command Center Officer email address. We'll send you a secure temporary password.
+              </p>
+              
+              <form onSubmit={handleForgotPassword} className="flex flex-col gap-4">
+                {forgotError && (
+                  <div className="flex items-start gap-2 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+                    <AlertCircle className="w-4 h-4 text-red-500 mt-0.5 shrink-0" />
+                    <p className="text-red-700 text-sm">{forgotError}</p>
+                  </div>
+                )}
+                {forgotSuccess && (
+                  <div className="flex items-start gap-2 bg-green-50 border border-green-200 rounded-lg px-3 py-2">
+                    <Shield className="w-4 h-4 text-green-500 mt-0.5 shrink-0" />
+                    <p className="text-green-700 text-sm">{forgotSuccess}</p>
+                  </div>
+                )}
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="forgotEmail" className="text-[#2F2F2F] text-sm font-semibold">Email Address</label>
+                  <input
+                    id="forgotEmail"
+                    type="email"
+                    value={forgotEmail}
+                    onChange={(e) => setForgotEmail(e.target.value)}
+                    placeholder="Enter your email"
+                    required
+                    className="w-full px-4 py-3 rounded-lg border border-[#D1D1D6] bg-[#FAFAFA] text-[#2F2F2F] outline-none focus:ring-2 focus:ring-[#4B0082]/40 focus:border-[#4B0082] transition-all text-sm"
+                  />
+                </div>
+                <div className="flex justify-end gap-3 mt-4">
+                  <button
+                    type="button"
+                    onClick={() => setShowForgotPassword(false)}
+                    className="px-4 py-2 text-sm font-medium text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-lg transition-colors"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={forgotLoading}
+                    className="px-5 py-2 bg-[#4B0082] text-white rounded-lg text-sm font-semibold shadow-md hover:bg-[#3a0066] active:bg-[#2d004f] disabled:opacity-70 flex items-center gap-2"
+                  >
+                    {forgotLoading ? (
+                      <div className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                    ) : null}
+                    {forgotLoading ? 'Processing...' : 'Send Temp Password'}
+                  </button>
+                </div>
+              </form>
             </motion.div>
           </div>
         )}

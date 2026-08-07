@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../../../backend/supabase';
+import { fetchWithCache } from '../utils/fetchWithCache';
 import { AlertTriangle, AlertCircle, Info, CheckCircle2, ShieldAlert, UserCheck, Loader2, CheckCheck, Archive, RefreshCw } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Button } from './ui/button';
@@ -100,14 +101,13 @@ export function ActionPanel() {
   const [taskCompletionMap, setTaskCompletionMap] = useState<Record<string, boolean>>({});
 
   const fetchStatusData = useCallback(async () => {
-    const { data: statusData } = await supabase
-      .schema('Analytics')
-      .from('protocol_task_status')
-      .select('*');
+    const { data: statusData } = await fetchWithCache('protocol_task_status', async () => 
+      await supabase.schema('Analytics').from('protocol_task_status').select('*')
+    );
     if (statusData) {
       const newExecStatus: Record<string, ExecutionStatus> = {};
       const newCompletionMap: Record<string, boolean> = {};
-      statusData.forEach((row: any) => {
+      (statusData as any[]).forEach((row: any) => {
         const key = `${row.station_name}::${row.task_name}::${row.active_action}`;
         if (row.acknowledged) {
           // Build a protocol-level key to match the protocol id format
@@ -126,11 +126,11 @@ export function ActionPanel() {
 
   const fetchProtocols = useCallback(async () => {
     const [{ data: checklistData }, { data: routeMapData }] = await Promise.all([
-      supabase.schema('Analytics').from('prescriptive_active_checklists').select('*'),
-      supabase.schema('Analytics').from('predictive_topological_route_map').select('*')
+      fetchWithCache('active_checklists', async () => await supabase.schema('Analytics').from('prescriptive_active_checklists').select('*')),
+      fetchWithCache('route_map', async () => await supabase.schema('Analytics').from('predictive_topological_route_map').select('*'))
     ]);
 
-    const data = checklistData || [];
+    const data = (checklistData as any[]) || [];
 
     if (data || routeMapData) {
       const newStations = STATIONS.map(st => {
@@ -171,7 +171,7 @@ export function ActionPanel() {
          
          // Cross-reference with predictive_topological_route_map across all flow directions (entry/exit) using normalized string matching
          const cleanStr = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
-         const stationRouteRows = routeMapData?.filter(r => {
+         const stationRouteRows = (routeMapData as any[])?.filter(r => {
            const rClean = cleanStr(r.station_name || '');
            const rIdClean = cleanStr(r.station_id || '');
            const stClean = cleanStr(st.name || '');

@@ -11,18 +11,61 @@ export function UrbanTriggerFeed() {
   useEffect(() => {
     const fetchTriggers = async () => {
       try {
-        const { data, error } = await supabase
-          .schema('Analytics')
-          .from('descriptive_live_event_feed')
-          .select('*')
-          .order('time', { ascending: false });
+        const startOfDay = new Date();
+        startOfDay.setHours(0, 0, 0, 0);
+        const startOfDayIso = startOfDay.toISOString();
 
-        if (!error && data) {
-          setTriggers(data);
-          setLastUpdate(new Date());
-        } else if (error) {
-          console.error("Error fetching live feed:", error);
+        const [liveFeedRes, incidentsRes] = await Promise.all([
+          supabase.schema('Analytics').from('descriptive_live_event_feed').select('*').gte('time', startOfDayIso).order('time', { ascending: false }),
+          supabase.schema('gcs').from('incidents').select('*').gte('created_at', startOfDayIso).order('created_at', { ascending: false })
+        ]);
+
+        let mergedTriggers: any[] = [];
+
+        if (liveFeedRes.data) {
+          // Filter out the backend-mirrored 'Ground Control System' incidents to prevent duplicates
+          // since we are fetching the rich high-fidelity ones directly from gcs.incidents
+          mergedTriggers = liveFeedRes.data.filter(
+            (item: any) => item.source !== 'Ground Control System'
+          );
+        } else if (liveFeedRes.error) {
+          console.error("Error fetching live feed:", liveFeedRes.error);
         }
+
+        if (incidentsRes.data) {
+          const now = new Date().getTime();
+          
+          const mobileIncidents = incidentsRes.data
+            .filter((incident: any) => {
+              // If duration_hours is set, only show the incident if it hasn't expired yet
+              if (incident.duration_hours) {
+                const createdAtTime = new Date(incident.created_at).getTime();
+                const expirationTime = createdAtTime + (incident.duration_hours * 60 * 60 * 1000);
+                return now <= expirationTime;
+              }
+              // If no duration set (e.g. older data), just show it
+              return true;
+            })
+            .map((incident: any) => ({
+              trigger_id: incident.id,
+              source_type: 'mobile-app',
+              source: `Mobile App (${incident.reporter_username})`,
+              message: `Station: ${incident.station_name} - ${incident.incident_type}`,
+              urgency: incident.severity?.toLowerCase() || 'warning',
+              time: incident.created_at,
+              station_name: incident.station_name,
+              description: incident.description,
+              duration_hours: incident.duration_hours,
+              source_url: incident.photo_url
+            }));
+          mergedTriggers = [...mergedTriggers, ...mobileIncidents];
+        }
+
+        // Sort merged array by time descending
+        mergedTriggers.sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime());
+
+        setTriggers(mergedTriggers);
+        setLastUpdate(new Date());
       } catch (err) {
         console.error("Error fetching live event feed:", err);
       }
@@ -353,6 +396,20 @@ export function UrbanTriggerFeed() {
                           : trigger.source}
                       </span>
                     </div>
+
+                    {/* Incident Details / Description */}
+                    {trigger.description && (
+                      <div className="mt-2 mb-2 p-2 rounded-md bg-slate-50/80 border border-slate-100 text-[11px] text-slate-600 leading-relaxed italic">
+                        "{trigger.description}"
+                      </div>
+                    )}
+                    
+                    {/* Duration */}
+                    {trigger.duration_hours && (
+                      <div className="mt-1 mb-2 text-[10px] text-slate-500 font-semibold">
+                        Expected Duration: {trigger.duration_hours} hour{trigger.duration_hours > 1 ? 's' : ''}
+                      </div>
+                    )}
 
                     {/* Affected Stations Pill List */}
                     {trigger.stations.length > 0 && (

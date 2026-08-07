@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { supabase } from '../../../backend/supabase';
+import { fetchWithCache } from '../utils/fetchWithCache';
 import { toast } from 'sonner';
 import { AlertCircle, CheckCircle2, Clock, MapPin, Search, ShieldAlert, CheckCircle, Activity, Camera } from 'lucide-react';
 import { Button } from './ui/button';
@@ -22,11 +23,13 @@ export function IncidentLogger() {
 
   const fetchIncidents = async () => {
     setLoading(true);
-    const { data, error } = await supabase
-      .schema('gcs')
-      .from('incidents')
-      .select('*')
-      .order('created_at', { ascending: false });
+    const { data, error, isCached } = await fetchWithCache('incidents', async () => 
+      await supabase.schema('gcs').from('incidents').select('*').order('created_at', { ascending: false })
+    );
+    
+    if (isCached && data) {
+      toast.info('Displaying cached incidents. You are currently offline.');
+    }
     
     if (data && !error) {
       setIncidents(data as GroundIncident[]);

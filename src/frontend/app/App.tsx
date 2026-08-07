@@ -50,6 +50,15 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    // Check if already logged in via persistent session
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      if (session) {
+        setIsAuthenticated(true);
+      }
+    });
+  }, []);
+
+  useEffect(() => {
     if (isAuthenticated) {
       const checkRole = async () => {
         const { data: { session } } = await supabase.auth.getSession();
