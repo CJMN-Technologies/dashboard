@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Smartphone, HardHat, Radio, Building2, GraduationCap, CheckCircle2, CloudLightning } from 'lucide-react';
+import { Smartphone, HardHat, Radio, Building2, GraduationCap, CheckCircle2, CloudLightning, Eye } from 'lucide-react';
 import { supabase } from '../../../backend/supabase';
 
 export function UrbanTriggerFeed() {
@@ -284,6 +284,7 @@ export function UrbanTriggerFeed() {
               stations: string[];
               source_url?: string;
               description?: string;
+              duration_hours?: number;
             }>();
 
             triggers.forEach(t => {
@@ -310,7 +311,8 @@ export function UrbanTriggerFeed() {
                   time: t.time || new Date().toISOString(),
                   stations: stationList,
                   source_url: t.source_url,
-                  description: t.description
+                  description: t.description,
+                  duration_hours: t.duration_hours
                 });
               } else {
                 const existing = map.get(groupKey)!;
@@ -335,6 +337,9 @@ export function UrbanTriggerFeed() {
                   existing.description = t.description;
                   existing.trigger_id = t.trigger_id;
                   if (t.source_url) existing.source_url = t.source_url;
+                }
+                if (!existing.duration_hours && t.duration_hours) {
+                  existing.duration_hours = t.duration_hours;
                 }
               }
             });
@@ -395,6 +400,19 @@ export function UrbanTriggerFeed() {
                           ? 'Weather API'
                           : trigger.source}
                       </span>
+                      
+                      {/* Eye icon for images */}
+                      {trigger.source_type === 'mobile-app' && trigger.source_url && (
+                        <a 
+                          href={trigger.source_url} 
+                          target="_blank" 
+                          rel="noopener noreferrer"
+                          className="ml-auto inline-flex items-center justify-center p-1 rounded hover:bg-slate-100 text-slate-400 hover:text-indigo-600 transition-colors cursor-pointer"
+                          title="View Attached Photo"
+                        >
+                          <Eye className="w-4 h-4" />
+                        </a>
+                      )}
                     </div>
 
                     {/* Incident Details / Description */}

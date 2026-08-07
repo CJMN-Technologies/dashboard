@@ -97,7 +97,7 @@ export function MetricsBar() {
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center gap-2">
               <div className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: confidenceColor }} />
-              <span className="text-xs font-bold text-gray-800">
+              <span className="text-xs font-bold text-gray-800 whitespace-nowrap">
                 Model Confidence:&nbsp;
                 <span style={{ color: confidenceColor }}>{confidenceLabel} ({modelAccuracy}%)</span>
               </span>
@@ -105,7 +105,7 @@ export function MetricsBar() {
 
             <div className="flex items-center gap-2">
               <div className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
-              <span className="text-xs font-semibold text-gray-700">
+              <span className="text-xs font-semibold text-gray-700 whitespace-nowrap">
                 Forecast Accuracy:&nbsp;
                 <span className="font-bold text-emerald-600">{mapeAccuracy}%</span>
                 <span className="text-gray-400 text-[11px] ml-1">(±{rmseError} pax RMSE)</span>
@@ -114,7 +114,7 @@ export function MetricsBar() {
 
             <div className="flex items-center gap-2">
               <div className="w-2.5 h-2.5 rounded-full bg-rose-500" />
-              <span className="text-xs font-semibold text-gray-700">
+              <span className="text-xs font-semibold text-gray-700 whitespace-nowrap">
                 Model Error Rate:&nbsp;
                 <span className="font-bold text-rose-600">{(Math.round((100 - mapeAccuracy) * 10) / 10).toFixed(1)}%</span>
                 <span className="text-gray-400 text-[11px] ml-1">(MAPE)</span>
