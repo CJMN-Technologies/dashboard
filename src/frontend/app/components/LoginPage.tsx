@@ -186,20 +186,11 @@ export function LoginPage({ onLogin }: LoginPageProps) {
               </p>
             </div>
           </div>
-          <div className="relative group overflow-hidden flex items-center gap-2.5 bg-gradient-to-r from-emerald-950/60 via-purple-950/60 to-emerald-950/60 border border-emerald-500/30 rounded-full px-4 py-1.5 shadow-[0_0_15px_rgba(16,185,129,0.15)] backdrop-blur-md">
-            <div className="relative flex items-center justify-center">
-              <div className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping absolute opacity-75" />
-              <div className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" />
-            </div>
-            <div className="flex items-center gap-2 text-xs font-semibold tracking-wider uppercase">
-              <span className="bg-gradient-to-r from-emerald-300 via-teal-200 to-purple-200 bg-clip-text text-transparent">
-                OPERATIONAL MATRIX ACTIVE
-              </span>
-              <span className="text-emerald-400/40">•</span>
-              <span className="text-purple-200/80 font-mono text-[10px] tracking-normal">
-                RBAC SECURED
-              </span>
-            </div>
+          <div className="flex items-center gap-2 bg-white/10 border border-white/15 rounded-full px-3.5 py-1 backdrop-blur-sm">
+            <div className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+            <span className="text-white/90 text-xs font-medium tracking-wide">
+              LRT-2 Operations Control System
+            </span>
           </div>
         </motion.div>
 
