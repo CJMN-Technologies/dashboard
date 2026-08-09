@@ -17,6 +17,9 @@ import { supabase } from '../../backend/supabase';
 
 export default function App() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
+  // Increments every time StationMap gets fresh node-map data (every 10 s)
+  const [nodeMapRefreshSignal, setNodeMapRefreshSignal] = useState(0);
+  const handleNodeMapRefresh = () => setNodeMapRefreshSignal(n => n + 1);
 
   // Suppress Recharts duplicate key warnings globally
   useEffect(() => {
@@ -144,7 +147,7 @@ export default function App() {
                     <div className="lg:col-span-3 flex flex-col gap-4">
                       <MetricsBar />
                       <div className="h-[700px]">
-                        <StationMap />
+                        <StationMap onDataRefresh={handleNodeMapRefresh} />
                       </div>
                     </div>
                     {/* Right Column: Urban Trigger Feed */}
@@ -182,7 +185,7 @@ export default function App() {
 
                     <TabsContent value="actions" className="min-h-0 flex-1 mt-0">
                       <div className="h-full">
-                        <ActionPanel />
+                        <ActionPanel refreshSignal={nodeMapRefreshSignal} />
                       </div>
                     </TabsContent>
                   </Tabs>

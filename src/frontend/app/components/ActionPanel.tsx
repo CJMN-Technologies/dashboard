@@ -92,7 +92,7 @@ function CardExecPipeline({ status, completedCount, totalCount }: { status: Exec
   );
 }
 
-export function ActionPanel() {
+export function ActionPanel({ refreshSignal }: { refreshSignal?: number } = {}) {
   const [stations, setStations] = useState<StationData[]>(STATIONS);
   const [selectedStationId, setSelectedStationId] = useState<string>(STATIONS[0].id);
   const [expandedProtocols, setExpandedProtocols] = useState<Record<string, boolean>>({});
@@ -213,6 +213,13 @@ export function ActionPanel() {
     fetchProtocols();
     fetchStatusData();
   }, [fetchProtocols, fetchStatusData]);
+
+  // Sync with Node Map refresh signal whenever topological route map updates
+  useEffect(() => {
+    if (refreshSignal && refreshSignal > 0) {
+      refreshData();
+    }
+  }, [refreshSignal, refreshData]);
 
   useEffect(() => {
     refreshData();

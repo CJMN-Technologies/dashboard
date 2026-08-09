@@ -51,7 +51,7 @@ const STATION_SCHEDULES: Record<string, { lastEastbound: string; lastWestbound: 
   'Antipolo':             { lastEastbound: '— (Terminal)', lastWestbound: '9:00 PM', gatesClose: '10:15 PM', closingHour: 22, closingMin: 15 },
 };
 
-export function StationMap() {
+export function StationMap({ onDataRefresh }: { onDataRefresh?: () => void } = {}) {
   const [stations, setStations] = useState<any[]>(LRT2_STATIONS);
   const [hoveredStation, setHoveredStation] = useState<any | null>(null);
   const [mousePosition, setMousePosition] = useState({ x: 0, y: 0 });
@@ -100,12 +100,14 @@ export function StationMap() {
           return mockStation;
         });
         setStations(updatedStations);
+        // Notify parent that node map has fresh data — ActionPanel will sync
+        onDataRefresh?.();
       }
     };
     fetchStations();
     const interval = setInterval(fetchStations, 10000);
     return () => clearInterval(interval);
-  }, []);
+  }, [onDataRefresh]);
 
   const TOOLTIP_W = 240;
   const TOOLTIP_H = 145;
