@@ -45,13 +45,12 @@ const STATIONS: StationData[] = [
 ];
 
 /* ── Per-Card Execution Pipeline ───────────────────────────────── */
-function CardExecPipeline({ status, completedCount, totalCount }: { status: ExecutionStatus; completedCount: number; totalCount: number; }) {
-  if (status === 'idle') return null;
+function CardExecPipeline({ completedCount, totalCount }: { completedCount: number; totalCount: number; }) {
   const allDone = completedCount === totalCount && totalCount > 0;
   return (
     <AnimatePresence mode="wait">
       <motion.div
-        key={`${status}-${completedCount}`}
+        key={`status-${completedCount}`}
         initial={{ opacity: 0, height: 0 }}
         animate={{ opacity: 1, height: 'auto' }}
         exit={{ opacity: 0, height: 0 }}
@@ -71,7 +70,7 @@ function CardExecPipeline({ status, completedCount, totalCount }: { status: Exec
           }`}>
             {allDone
               ? 'All Tasks Completed by Ground Staff'
-              : `Sent to Ground Control — ${completedCount}/${totalCount} completed`}
+              : `Auto-Dispatched to Ground Control — ${completedCount}/${totalCount} completed`}
           </span>
         </div>
         {/* Progress bar */}
@@ -243,70 +242,6 @@ export function ActionPanel({ refreshSignal }: { refreshSignal?: number } = {}) 
     setExpandedProtocols(prev => ({ ...prev, [id]: !prev[id] }));
   };
 
-  const handleAcknowledge = async (protocolId: string) => {
-    // Prevent double-click
-    if ((protocolExecStatus[protocolId] ?? 'idle') !== 'idle') return;
-
-    const station = selectedStation;
-    const protocol = station.protocols.find(p => p.id === protocolId);
-    if (!protocol || protocol.substepTasks.length === 0) return;
-
-    // Mark as pending immediately for responsive UI
-    setProtocolExecStatus(prev => ({ ...prev, [protocolId]: 'pending' }));
-
-    const rows = protocol.substepTasks.map(t => ({
-      station_name: station.name,
-      task_name: t.taskName,
-      active_action: protocol.title,
-      acknowledged: true,
-      acknowledged_at: new Date().toISOString(),
-      completed: false,
-    }));
-
-    const { error } = await supabase
-      .schema('Analytics')
-      .from('protocol_task_status')
-      .upsert(rows, { onConflict: 'station_name,task_name,active_action', ignoreDuplicates: false });
-
-    // If duplicate key error (23505), rows already exist — that's fine
-    if (error && error.code !== '23505') {
-      // Revert on real error
-      setProtocolExecStatus(prev => ({ ...prev, [protocolId]: 'idle' }));
-    }
-  };
-
-  const handleArchive = async (protocolId: string) => {
-    // 1. Hide locally immediately for snappy UI
-    setArchivedProtocols(prev => {
-      const next = new Set(prev);
-      next.add(protocolId);
-      return next;
-    });
-
-    const station = selectedStation;
-    const protocol = station.protocols.find(p => p.id === protocolId);
-    if (!protocol) return;
-
-    // 2. Delete from database so mobile app and other dashboards clear the task
-    await supabase
-      .schema('Analytics')
-      .from('prescriptive_active_checklists')
-      .delete()
-      .eq('station_name', station.name)
-      .eq('active_action', protocol.title);
-
-    await supabase
-      .schema('Analytics')
-      .from('protocol_task_status')
-      .delete()
-      .eq('station_name', station.name)
-      .eq('active_action', protocol.title);
-  };
-
-  const handleMarkExecuted = (protocolId: string) => {
-    setProtocolExecStatus(prev => ({ ...prev, [protocolId]: 'executed' }));
-  };
-
   // Derive station-level status from its protocols
   const stationProtocolStatuses = visibleProtocols.map(p => protocolExecStatus[p.id] ?? 'idle');
   const anyPending = stationProtocolStatuses.some(s => s === 'pending');
@@ -425,26 +360,10 @@ export function ActionPanel({ refreshSignal }: { refreshSignal?: number } = {}) 
               </div>
               <div className="flex items-center gap-3">
                 {visibleProtocols.length > 0 && (
-                  <Button
-                    onClick={() => visibleProtocols.forEach(p => {
-                      if ((protocolExecStatus[p.id] ?? 'idle') === 'idle') handleAcknowledge(p.id);
-                    })}
-                    disabled={currentExecStatus !== 'idle'}
-                    className={`text-[10px] h-7 px-4 font-bold tracking-wide shadow-sm transition-all rounded-md ${
-                      currentExecStatus === 'idle'
-                        ? 'bg-[#4B0082] hover:bg-[#3a0066] text-white border-none'
-                        : 'bg-gray-100 text-gray-400 border border-gray-200 cursor-not-allowed'
-                    }`}
-                  >
-                    {currentExecStatus === 'idle' ? (
-                      <span>Acknowledge All</span>
-                    ) : (
-                      <span className="flex items-center gap-1.5">
-                        <CheckCheck className="w-3 h-3" />
-                        Acknowledged
-                      </span>
-                    )}
-                  </Button>
+                  <div className="flex items-center gap-1.5 px-3 py-1 bg-purple-100 text-[#4B0082] rounded-full border border-purple-200">
+                    <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
+                    <span className="text-[10px] font-bold uppercase tracking-wide">Auto-Dispatched to Mobile App</span>
+                  </div>
                 )}
               </div>
             </div>
@@ -464,7 +383,6 @@ export function ActionPanel({ refreshSignal }: { refreshSignal?: number } = {}) 
                   <div className="grid grid-cols-2 gap-2 items-start">
                     {visibleProtocols.map((protocol, index) => {
                       const isExpanded = expandedProtocols[protocol.id];
-                      const execStatus = protocolExecStatus[protocol.id] ?? 'idle';
                       const statusColor = getStatusColors(selectedStation.status);
                       // Count completed tasks for this protocol
                       const completedCount = protocol.substepTasks.filter(t => {
@@ -504,19 +422,17 @@ export function ActionPanel({ refreshSignal }: { refreshSignal?: number } = {}) 
                             }`}>
                               {selectedStation.status === 'urgent' ? '● Urgent' : selectedStation.status === 'warning' ? '● Warning' : '● Normal'}
                             </span>
-                            {execStatus !== 'idle' && (
-                              <span className={`text-[8px] font-bold px-1.5 py-0.5 rounded-full ${
-                                completedCount === totalCount && totalCount > 0
-                                  ? 'bg-green-100 text-green-600'
-                                  : completedCount > 0
-                                  ? 'bg-amber-100 text-amber-600'
-                                  : 'bg-purple-100 text-purple-600'
-                              }`}>
-                                {completedCount === totalCount && totalCount > 0
-                                  ? '✓ All Done'
-                                  : `${completedCount}/${totalCount} Done`}
-                              </span>
-                            )}
+                            <span className={`text-[8px] font-bold px-1.5 py-0.5 rounded-full ${
+                              completedCount === totalCount && totalCount > 0
+                                ? 'bg-green-100 text-green-600'
+                                : completedCount > 0
+                                ? 'bg-amber-100 text-amber-600'
+                                : 'bg-purple-100 text-purple-600'
+                            }`}>
+                              {completedCount === totalCount && totalCount > 0
+                                ? '✓ All Done'
+                                : `${completedCount}/${totalCount} Done`}
+                            </span>
                           </div>
 
                           {/* Collapsible substeps */}
@@ -566,39 +482,8 @@ export function ActionPanel({ refreshSignal }: { refreshSignal?: number } = {}) 
                             </svg>
                           </button>
 
-                          {/* Per-card Action Buttons */}
-                          <div className="px-3 pb-2.5 pt-1.5 border-t border-gray-100 bg-gray-50/50 flex gap-2">
-                            <Button
-                              onClick={() => handleAcknowledge(protocol.id)}
-                              disabled={execStatus !== 'idle'}
-                              className={`flex-[2] text-[10px] font-bold uppercase tracking-wide transition-colors flex items-center justify-center gap-1.5 rounded-lg py-1.5 h-auto ${
-                                execStatus === 'idle'
-                                  ? 'border border-[#4B0082]/30 text-[#4B0082] hover:bg-[#4B0082] hover:text-white bg-transparent'
-                                  : 'border border-gray-200 text-gray-400 bg-gray-100 cursor-not-allowed'
-                              }`}
-                            >
-                              {execStatus === 'idle' ? (
-                                <span>Acknowledge</span>
-                              ) : (
-                                <span className="flex items-center gap-1">
-                                  <CheckCheck className="w-3 h-3" />
-                                  Acknowledged
-                                </span>
-                              )}
-                            </Button>
-                            
-                            <Button
-                              onClick={() => handleArchive(protocol.id)}
-                              className="flex-1 text-[10px] font-bold uppercase tracking-wide transition-colors flex items-center justify-center gap-1.5 rounded-lg py-1.5 h-auto border border-[#4B0082]/30 text-[#4B0082] hover:bg-[#4B0082] hover:text-white bg-transparent"
-                            >
-                              <Archive className="w-3 h-3" />
-                              Archive
-                            </Button>
-                          </div>
-
                           {/* Per-card execution pipeline */}
                           <CardExecPipeline
-                            status={execStatus}
                             completedCount={completedCount}
                             totalCount={totalCount}
                           />
