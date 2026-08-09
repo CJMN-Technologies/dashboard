@@ -169,9 +169,9 @@ export function LoginPage({ onLogin }: LoginPageProps) {
           initial={{ opacity: 0, y: -24 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.6, ease: 'easeOut' }}
-          className="flex flex-col items-center mb-8"
+          className="flex flex-col items-center mb-3"
         >
-          <div className="flex items-center gap-4 mb-3">
+          <div className="flex items-center gap-4">
             <img
               src={logoImage.src}
               alt="LRT-2 Logo"
@@ -185,12 +185,6 @@ export function LoginPage({ onLogin }: LoginPageProps) {
                 Decision Support Dashboard
               </p>
             </div>
-          </div>
-          <div className="flex items-center gap-2 bg-white/10 border border-white/15 rounded-full px-3.5 py-1 backdrop-blur-sm">
-            <div className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-            <span className="text-white/90 text-xs font-medium tracking-wide">
-              LRT-2 Operations Control System
-            </span>
           </div>
         </motion.div>
 
