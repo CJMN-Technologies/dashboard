@@ -159,7 +159,7 @@ export function StationMap() {
             </span>
           </div>
           <p className="text-gray-500 text-xs">
-            Station nodes show ML-forecasted capacity for the next 60 min
+            Station nodes show ML-forecasted capacity for the next 30 min
           </p>
         </div>
 

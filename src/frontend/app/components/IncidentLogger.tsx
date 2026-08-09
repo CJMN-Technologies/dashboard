@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { supabase } from '../../../backend/supabase';
 import { fetchWithCache } from '../utils/fetchWithCache';
 import { toast } from 'sonner';
-import { AlertCircle, CheckCircle2, Clock, MapPin, Search, ShieldAlert, CheckCircle, Activity, Camera } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Clock, MapPin, Search, ShieldAlert, CheckCircle, Activity, Camera, X } from 'lucide-react';
 import { Button } from './ui/button';
 
 export interface GroundIncident {
@@ -20,6 +20,7 @@ export interface GroundIncident {
 export function IncidentLogger() {
   const [incidents, setIncidents] = useState<GroundIncident[]>([]);
   const [loading, setLoading] = useState(true);
+  const [selectedImageModal, setSelectedImageModal] = useState<string | null>(null);
 
   const fetchIncidents = async () => {
     setLoading(true);
@@ -133,12 +134,17 @@ export function IncidentLogger() {
                     {inc.description}
                   </p>
                   
-                  {/* Image Attachment (if any) */}
+                  {/* Image Attachment (Click to open in-app modal) */}
                   {inc.photo_url && (
-                    <div className="mb-4 rounded-md border border-gray-200 overflow-hidden relative group h-28 bg-gray-100">
+                    <div 
+                      onClick={() => setSelectedImageModal(inc.photo_url)}
+                      className="mb-4 rounded-md border border-gray-200 overflow-hidden relative group h-28 bg-gray-100 cursor-pointer"
+                      title="Click to View Full Photo"
+                    >
                       <img src={inc.photo_url} alt="Incident attachment" className="w-full h-full object-cover" />
-                      <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                        <Camera className="w-6 h-6 text-white" />
+                      <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-1.5 text-white text-xs font-bold">
+                        <Camera className="w-4 h-4 text-white" />
+                        <span>Click to Expand</span>
                       </div>
                     </div>
                   )}
@@ -185,6 +191,39 @@ export function IncidentLogger() {
           </div>
         )}
       </div>
+
+      {/* In-App Photo Viewer Modal */}
+      {selectedImageModal && (
+        <div 
+          className="fixed inset-0 z-[9999] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setSelectedImageModal(null)}
+        >
+          <div 
+            className="bg-white rounded-2xl p-4 max-w-2xl w-full max-h-[85vh] flex flex-col relative shadow-2xl border border-slate-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-3">
+              <span className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-2">
+                📷 Attached Incident Photo
+              </span>
+              <button 
+                type="button"
+                onClick={() => setSelectedImageModal(null)}
+                className="p-1 rounded-full hover:bg-slate-100 text-slate-400 hover:text-slate-700 transition-colors cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-hidden flex items-center justify-center bg-slate-950 rounded-xl p-2 min-h-[300px]">
+              <img 
+                src={selectedImageModal} 
+                alt="Full resolution incident" 
+                className="max-w-full max-h-[65vh] object-contain rounded-lg shadow-md"
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

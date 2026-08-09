@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Smartphone, HardHat, Radio, Building2, GraduationCap, CheckCircle2, CloudLightning, Eye } from 'lucide-react';
+import { Smartphone, HardHat, Radio, Building2, GraduationCap, CheckCircle2, CloudLightning, Eye, X } from 'lucide-react';
 import { supabase } from '../../../backend/supabase';
 
 export function UrbanTriggerFeed() {
@@ -7,6 +7,7 @@ export function UrbanTriggerFeed() {
   const [lastUpdate, setLastUpdate] = useState(new Date());
   const [activeFilter, setActiveFilter] = useState('ALL');
   const [activeSourceFilter, setActiveSourceFilter] = useState('ALL');
+  const [selectedImageModal, setSelectedImageModal] = useState<string | null>(null);
 
   useEffect(() => {
     const fetchTriggers = async () => {
@@ -401,22 +402,21 @@ export function UrbanTriggerFeed() {
                           : trigger.source}
                       </span>
                       
-                      {/* Eye icon for images */}
+                      {/* Eye icon: Click to open in-app modal */}
                       {trigger.source_type === 'mobile-app' && trigger.source_url && (
-                        <a 
-                          href={trigger.source_url} 
-                          target="_blank" 
-                          rel="noopener noreferrer"
-                          className="ml-auto inline-flex items-center justify-center p-1 rounded hover:bg-slate-100 text-slate-400 hover:text-indigo-600 transition-colors cursor-pointer"
-                          title="View Attached Photo"
+                        <button 
+                          type="button"
+                          onClick={() => setSelectedImageModal(trigger.source_url!)}
+                          className="ml-auto inline-flex items-center justify-center p-1 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-600 transition-colors cursor-pointer border border-indigo-200"
+                          title="Click to View Full Photo"
                         >
                           <Eye className="w-4 h-4" />
-                        </a>
+                        </button>
                       )}
                     </div>
 
                     {/* Incident Details / Description */}
-                    {trigger.description && (
+                    {trigger.description && !trigger.description.toLowerCase().startsWith('weather observation recorded for') && (
                       <div className="mt-2 mb-2 p-2 rounded-md bg-slate-50/80 border border-slate-100 text-[11px] text-slate-600 leading-relaxed italic">
                         "{trigger.description}"
                       </div>
@@ -463,6 +463,39 @@ export function UrbanTriggerFeed() {
           })()}
         </div>
       </div>
+
+      {/* In-App Photo Viewer Modal */}
+      {selectedImageModal && (
+        <div 
+          className="fixed inset-0 z-[9999] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setSelectedImageModal(null)}
+        >
+          <div 
+            className="bg-white rounded-2xl p-4 max-w-2xl w-full max-h-[85vh] flex flex-col relative shadow-2xl border border-slate-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-3">
+              <span className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-2">
+                📷 Attached Incident Photo
+              </span>
+              <button 
+                type="button"
+                onClick={() => setSelectedImageModal(null)}
+                className="p-1 rounded-full hover:bg-slate-100 text-slate-400 hover:text-slate-700 transition-colors cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-hidden flex items-center justify-center bg-slate-950 rounded-xl p-2 min-h-[300px]">
+              <img 
+                src={selectedImageModal} 
+                alt="Full resolution incident" 
+                className="max-w-full max-h-[65vh] object-contain rounded-lg shadow-md"
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
