@@ -312,19 +312,6 @@ export function ActionPanel({ refreshSignal }: { refreshSignal?: number } = {}) 
                       <span className={`text-[11px] font-bold truncate min-w-0 flex-1 ${isSelected ? 'text-[#4B0082]' : 'text-gray-800'}`}>
                         {station.name}
                       </span>
-                      {(() => {
-                        // Calculate station-level completion
-                        const allTasks = visibleStationProtocols.flatMap(p => p.substepTasks || []);
-                        const doneTasks = allTasks.filter(t => {
-                          const key = `${station.name}::${t.taskName}::${visibleStationProtocols.find(p => p.substepTasks?.includes(t))?.title}`;
-                          return taskCompletionMap[key];
-                        }).length;
-                        const allComplete = allTasks.length > 0 && doneTasks === allTasks.length;
-                        if (allComplete) return <span className="w-1.5 h-1.5 rounded-full bg-green-500 shrink-0" />;
-                        if (stationExec === 'pending') return <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0 animate-pulse" />;
-                        if (doneTasks > 0) return <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />;
-                        return null;
-                      })()}
                     </div>
                     <span className={`text-[9px] font-semibold truncate ${colors.text}`}>
                       {station.statusText}
