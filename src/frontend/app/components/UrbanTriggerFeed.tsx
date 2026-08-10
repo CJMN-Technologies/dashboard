@@ -415,10 +415,10 @@ export function UrbanTriggerFeed() {
                       )}
                     </div>
 
-                    {/* Incident Details / Description */}
-                    {trigger.description && !trigger.description.toLowerCase().startsWith('weather observation recorded for') && (
+                    {/* Incident Details / Description - Only displayed for Mobile App incidents with explicit user input */}
+                    {trigger.source_type === 'mobile-app' && trigger.description && trigger.description.trim().length > 0 && (
                       <div className="mt-2 mb-2 p-2 rounded-md bg-slate-50/80 border border-slate-100 text-[11px] text-slate-600 leading-relaxed italic">
-                        "{trigger.description}"
+                        "{trigger.description.trim()}"
                       </div>
                     )}
                     
