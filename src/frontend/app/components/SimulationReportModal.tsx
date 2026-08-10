@@ -27,6 +27,10 @@ interface SimulationResult {
   forecastedPeak: string;
   timestamp: string;
   peakValue?: number;
+  modelMape?: number;
+  modelRmse?: number;
+  modelAccuracy?: number;
+  modelConfidence?: number;
 }
 
 interface SimulationReportModalProps {
@@ -86,15 +90,26 @@ export function SimulationReportModal({ simulation, onClose }: SimulationReportM
   const cleanStationName = simulation.station.replace(' Station', '').trim();
   const thresholdPax = STATION_THRESHOLDS[cleanStationName] || 1200;
 
-  /* Live Model Evaluation Metrics computed from Supabase Analytics schema */
+  /* Live Model Evaluation Metrics stored per simulation run */
   const [liveMetrics, setLiveMetrics] = useState({
-    mape: 0.94,
-    rmse: 11.15,
-    accuracy: 98.2,
-    confidence: 94.8,
+    mape: simulation.modelMape ?? 0.95,
+    rmse: simulation.modelRmse ?? 11.15,
+    accuracy: simulation.modelAccuracy ?? 99.0,
+    confidence: simulation.modelConfidence ?? 95.6,
   });
 
   useEffect(() => {
+    /* If the simulation record already has stored KPI metrics from the DB, use them directly to ensure 100% match */
+    if (simulation.modelMape !== undefined && simulation.modelRmse !== undefined) {
+      setLiveMetrics({
+        mape: Number(simulation.modelMape),
+        rmse: Number(simulation.modelRmse),
+        accuracy: Number(simulation.modelAccuracy ?? 99.0),
+        confidence: Number(simulation.modelConfidence ?? 95.6),
+      });
+      return;
+    }
+
     const fetchLiveStationKPIs = async () => {
       const { data } = await supabase
         .schema('Analytics')
@@ -118,7 +133,7 @@ export function SimulationReportModal({ simulation, onClose }: SimulationReportM
       }
     };
     fetchLiveStationKPIs();
-  }, [cleanStationName]);
+  }, [cleanStationName, simulation.modelMape, simulation.modelRmse, simulation.modelAccuracy, simulation.modelConfidence]);
 
   const peakNum = parseInt(simulation.forecastedPeak) || simulation.peakValue || 85;
   const peakPax = simulation.peakValue ? Math.round((simulation.peakValue / 100) * thresholdPax) : Math.round((peakNum / 100) * thresholdPax);

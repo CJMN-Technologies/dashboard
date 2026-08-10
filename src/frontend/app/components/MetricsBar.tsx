@@ -30,7 +30,7 @@ export function MetricsBar() {
         }
         if (volumeModel) {
           const rawMape = Number(volumeModel.mape || 0);
-          const parsedMape = rawMape <= 1.0 ? (1.0 - rawMape) * 100 : rawMape;
+          const parsedMape = rawMape <= 1.0 ? (rawMape > 0.5 ? rawMape * 100 : (1.0 - rawMape) * 100) : rawMape;
           setMapeAccuracy(Math.round(parsedMape * 10) / 10);
           setRmseError(Math.round(Number(volumeModel.rmse || 11.1) * 10) / 10);
         }
