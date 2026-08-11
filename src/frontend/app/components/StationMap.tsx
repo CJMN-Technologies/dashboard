@@ -371,6 +371,7 @@ export function StationMap({ onDataRefresh }: { onDataRefresh?: () => void } = {
                 const predPax = hoveredStation.predictedOccupancy !== undefined && hoveredStation.predictedOccupancy !== null
                   ? Number(hoveredStation.predictedOccupancy)
                   : Math.round((pct / 100) * threshPax);
+                const actualCapacityPct = threshPax > 0 ? Math.round((predPax / threshPax) * 100) : Math.round(pct);
 
                 return (
                   <>
