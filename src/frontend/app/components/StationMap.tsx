@@ -405,14 +405,14 @@ export function StationMap({ onDataRefresh }: { onDataRefresh?: () => void } = {
                       <div className="flex justify-between items-center text-xs pt-1 border-t border-slate-100">
                         <span className="text-slate-500 font-semibold text-[11px]">Capacity Usage</span>
                         <span className="font-bold text-xs" style={{ color: colors.fill }}>
-                          {pct}%
+                          {actualCapacityPct}%
                         </span>
                       </div>
                       <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden border border-slate-300/60 mt-1">
                         <div
                           className="h-full rounded-full transition-all duration-300"
                           style={{
-                            width: `${Math.min(100, pct)}%`,
+                            width: `${Math.min(100, actualCapacityPct)}%`,
                             backgroundColor: colors.fill,
                           }}
                         />
