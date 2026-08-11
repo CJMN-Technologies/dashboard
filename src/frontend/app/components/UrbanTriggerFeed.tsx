@@ -12,13 +12,9 @@ export function UrbanTriggerFeed() {
   useEffect(() => {
     const fetchTriggers = async () => {
       try {
-        const startOfDay = new Date();
-        startOfDay.setHours(0, 0, 0, 0);
-        const startOfDayIso = startOfDay.toISOString();
-
         const [liveFeedRes, incidentsRes] = await Promise.all([
-          supabase.schema('Analytics').from('descriptive_live_event_feed').select('*').gte('time', startOfDayIso).order('time', { ascending: false }),
-          supabase.schema('gcs').from('incidents').select('*').gte('created_at', startOfDayIso).order('created_at', { ascending: false })
+          supabase.schema('Analytics').from('descriptive_live_event_feed').select('*').order('time', { ascending: false }).limit(50),
+          supabase.schema('gcs').from('incidents').select('*').order('created_at', { ascending: false }).limit(50)
         ]);
 
         let mergedTriggers: any[] = [];
@@ -104,10 +100,9 @@ export function UrbanTriggerFeed() {
         return 'WARNING';
       case 'low':
       case 'informational':
-        return 'LOW';
       case 'resolved':
       default:
-        return 'INFORMATIONAL';
+        return 'LOW';
     }
   };
 
@@ -146,6 +141,7 @@ export function UrbanTriggerFeed() {
           cardBg: '',
           dotColor: '#3B82F6',
         };
+      case 'academic':
       case 'institution':
         return {
           Icon: GraduationCap,
@@ -157,6 +153,7 @@ export function UrbanTriggerFeed() {
           cardBg: '',
           dotColor: '#A855F7',
         };
+      case 'weather':
       case 'pagasa':
         return {
           Icon: CloudLightning,
@@ -186,8 +183,8 @@ export function UrbanTriggerFeed() {
   const SOURCE_TYPES = [
     { key: 'mobile-app', label: 'Mobile App', dotColor: '#6366F1' },
     { key: 'lgu',        label: 'LGU',        dotColor: '#3B82F6' },
-    { key: 'pagasa',     label: 'Weather',    dotColor: '#0EA5E9' },
-    { key: 'institution',label: 'Academic',   dotColor: '#A855F7' },
+    { key: 'weather',    label: 'Weather',    dotColor: '#0EA5E9' },
+    { key: 'academic',   label: 'Academic',   dotColor: '#A855F7' },
   ];
 
   return (
@@ -352,7 +349,9 @@ export function UrbanTriggerFeed() {
                 const urgencyMatch = activeFilter === 'ALL' || getBadgeLabel(t.urgency) === activeFilter;
                 const sourceMatch =
                   activeSourceFilter === 'ALL' ||
-                  t.source_type === activeSourceFilter;
+                  t.source_type === activeSourceFilter ||
+                  (activeSourceFilter === 'weather' && (t.source_type === 'weather' || t.source_type === 'pagasa')) ||
+                  (activeSourceFilter === 'academic' && (t.source_type === 'academic' || t.source_type === 'institution'));
                 return urgencyMatch && sourceMatch;
               })
               .sort((a, b) => {

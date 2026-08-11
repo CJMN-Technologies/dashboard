@@ -13,8 +13,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" style={{ height: '100%', margin: 0 }}>
-      <body style={{ height: '100%', margin: 0 }}>
+    <html lang="en" style={{ height: '100%', margin: 0 }} suppressHydrationWarning>
+      <body style={{ height: '100%', margin: 0 }} suppressHydrationWarning>
         {children}
       </body>
     </html>

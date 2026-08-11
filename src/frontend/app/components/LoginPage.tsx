@@ -90,6 +90,21 @@ export function LoginPage({ onLogin }: LoginPageProps) {
       return;
     }
 
+    // Single Active Device Check: Prevent Device 2 from logging in if Device 1 is currently active
+    const userIdentifier = authData.user.id || authData.user.email || username;
+    const { data: canLogin } = await supabase.schema('iam').rpc('can_account_login', {
+      p_user_id: userIdentifier
+    });
+
+    if (canLogin && canLogin.allowed === false) {
+      await supabase.auth.signOut();
+      setError(canLogin.message || 'Account is currently active on another device. Please log out from the active device or wait 10s before signing in here.');
+      setIsLoading(false);
+      setShake(true);
+      setTimeout(() => setShake(false), 600);
+      return;
+    }
+
     // RBAC Check
     const { data: roleData, error: roleError } = await supabase
       .schema('iam')
@@ -130,6 +145,20 @@ export function LoginPage({ onLogin }: LoginPageProps) {
       p_target: 'Command Center Dashboard',
       p_result: 'success'
     });
+
+    // Single Active Device Session Control
+    const sessionToken = crypto.randomUUID();
+    localStorage.setItem('active_session_token', sessionToken);
+    localStorage.setItem('active_user_identity', username);
+
+    try {
+      await supabase.schema('iam').rpc('register_login_session', {
+        p_user_id: userIdentifier,
+        p_session_token: sessionToken
+      });
+    } catch (err) {
+      console.error('Failed to register session token:', err);
+    }
 
     if (rememberMe) {
       localStorage.setItem('rememberedEmail', username);
@@ -214,10 +243,13 @@ export function LoginPage({ onLogin }: LoginPageProps) {
                 <motion.div
                   initial={{ opacity: 0, height: 0 }}
                   animate={{ opacity: 1, height: 'auto' }}
-                  className="flex items-start gap-3 bg-red-50 border border-red-200 rounded-lg px-4 py-3"
+                  className="flex items-start gap-3 bg-red-50 border border-red-200 rounded-xl px-4 py-3.5 shadow-sm"
                 >
-                  <AlertCircle className="w-4 h-4 text-red-500 mt-0.5 shrink-0" />
-                  <p className="text-red-700 text-sm">{error}</p>
+                  <AlertCircle className="w-4 h-4 text-red-600 mt-0.5 shrink-0" />
+                  <div className="flex flex-col text-left">
+                    <p className="text-red-900 font-bold text-xs uppercase tracking-wider">Access Blocked</p>
+                    <p className="text-red-800 text-xs mt-0.5 font-medium leading-relaxed">{error}</p>
+                  </div>
                 </motion.div>
               )}
 

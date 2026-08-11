@@ -78,6 +78,45 @@ export default function App() {
         }
       };
       checkRole();
+
+      // Touch heartbeat and verify session every 10 seconds
+      const heartbeatInterval = setInterval(async () => {
+        try {
+          const { data: { session } } = await supabase.auth.getSession();
+          const localToken = localStorage.getItem("active_session_token");
+          if (session?.user?.email) {
+            if (localToken) {
+              const { data: isValid } = await supabase.rpc('check_active_session', {
+                p_user_id: session.user.email,
+                p_session_token: localToken
+              });
+              if (isValid === false) {
+                await supabase.auth.signOut();
+                localStorage.removeItem("active_session_token");
+                setIsAuthenticated(false);
+                return;
+              }
+            }
+            await supabase.schema('iam').rpc('touch_user_heartbeat', { p_user_id: session.user.email });
+          }
+        } catch (err) {
+          // Silent catch for background heartbeat
+        }
+      }, 10000);
+
+      // Instant 0-second release on browser tab/window close
+      const handleBeforeUnload = async () => {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (session?.user?.email) {
+          await supabase.schema('iam').rpc('clear_login_session', { p_user_id: session.user.email });
+        }
+      };
+      window.addEventListener('beforeunload', handleBeforeUnload);
+
+      return () => {
+        clearInterval(heartbeatInterval);
+        window.removeEventListener('beforeunload', handleBeforeUnload);
+      };
     }
   }, [isAuthenticated]);
 
