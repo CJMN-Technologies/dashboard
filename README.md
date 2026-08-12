@@ -11,6 +11,8 @@ A comprehensive Next.js web application designed to monitor and manage ground op
 - **Real-Time Sync:** Uses Supabase Realtime to instantly update when ground staff acknowledge or complete tasks via the mobile app.
 - **Prescriptive Protocols & Recommended Actions:** Automatically maps station surge levels and active environmental/operational triggers to official APTA standards (`APTA-01` through `APTA-06`). Displays comprehensive APTA standard document scope descriptions and contextual trigger reasons sourced directly from the database's `"APTA"` schema (`apta_protocols` and `apta_protocols_tactics`).
 - **Data Visualization & Analytics:** Interactive multi-horizon charts integrated directly with Supabase `"Analytics"` views (`predictive_passenger_volume_forecast_1y`, `24h`, `1w`) featuring dynamic scale fitting and capacity benchmarking (Hourly, Daily, Monthly limits).
+- **Synchronized Node Map & Action Panel:** Both `StationMap.tsx` and `ActionPanel.tsx` derive station status (`Critical`, `Warning`, `Normal`) exclusively from `predictive_topological_route_map` (`capacity_percentage` + `status_classification`), ensuring 100% status badge parity across panels.
+- **Layout & String Normalization:** Locked minimum layout bounds (`min-width: 960px`) and normalized station string matching (`replace(/[^a-z0-9]/g, '')`) to eliminate UI line wraps and misalignments across screen resolutions.
 
 ## Tech Stack
 - **Framework:** Next.js (v16.2)
