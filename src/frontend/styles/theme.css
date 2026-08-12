@@ -5,6 +5,10 @@
 }
 
 @layer base {
+  html, body, #root {
+    min-width: 960px !important;
+    overflow-x: auto !important;
+  }
   body {
     font-family: "Inter", sans-serif !important;
     font-size: 12px !important;

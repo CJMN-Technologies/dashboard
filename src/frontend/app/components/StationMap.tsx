@@ -60,14 +60,11 @@ export function StationMap({ onDataRefresh }: { onDataRefresh?: () => void } = {
     const fetchStations = async () => {
       const { data } = await supabase.schema('Analytics').from('predictive_topological_route_map').select('*');
       if (data) {
-        const cleanStr = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
-        const updatedStations = LRT2_STATIONS.map(mockStation => {
-          const matchingRows = data.filter(d => {
-            const dClean = cleanStr(d.station_name || '');
-            const dIdClean = cleanStr(d.station_id || '');
-            const mClean = cleanStr(mockStation.name || '');
-            const mIdClean = cleanStr(mockStation.id || '');
-            return dClean === mClean || dIdClean === mIdClean || mClean.includes(dClean) || dClean.includes(mClean);
+        const updatedStations = stations.map(mockStation => {
+          const mNorm = mockStation.name.toLowerCase().replace(/[^a-z0-9]/g, '');
+          const matchingRows = (data as any[]).filter(r => {
+            const rNorm = (r.station_name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+            return rNorm === mNorm || rNorm.includes(mNorm) || mNorm.includes(rNorm);
           });
 
           if (matchingRows.length > 0) {
@@ -75,6 +72,9 @@ export function StationMap({ onDataRefresh }: { onDataRefresh?: () => void } = {
             let peakRow = matchingRows[0];
             let isCritical = false;
             let isWarning = false;
+
+            const entryRow = matchingRows.find(r => r.flow_type === 'entry') || matchingRows[0];
+            const exitRow = matchingRows.find(r => r.flow_type === 'exit') || matchingRows[0];
 
             matchingRows.forEach(row => {
               const cap = Number(row.capacity_percentage || 0);
@@ -93,6 +93,10 @@ export function StationMap({ onDataRefresh }: { onDataRefresh?: () => void } = {
               currentOccupancy: peakRow.current_occupancy,
               predictedOccupancy: peakRow.predicted_occupancy,
               threshold: peakRow.threshold,
+              entryPredicted: Number(entryRow.predicted_occupancy || 0),
+              entryThreshold: Number(entryRow.threshold || 1500),
+              exitPredicted: Number(exitRow.predicted_occupancy || 0),
+              exitThreshold: Number(exitRow.threshold || 500),
               statusClassification: derivedStatus,
               capacityPercentage: Math.round(maxCap),
             };
@@ -100,7 +104,6 @@ export function StationMap({ onDataRefresh }: { onDataRefresh?: () => void } = {
           return mockStation;
         });
         setStations(updatedStations);
-        // Notify parent that node map has fresh data — ActionPanel will sync
         onDataRefresh?.();
       }
     };
@@ -109,9 +112,9 @@ export function StationMap({ onDataRefresh }: { onDataRefresh?: () => void } = {
     return () => clearInterval(interval);
   }, [onDataRefresh]);
 
-  const TOOLTIP_W = 240;
-  const TOOLTIP_H = 145;
-  const OFFSET = 18;
+  const TOOLTIP_W = 340;
+  const TOOLTIP_H = 210;
+  const OFFSET = 20;
 
   const getTooltipStyle = () => {
     const vw = window.innerWidth;
@@ -119,12 +122,12 @@ export function StationMap({ onDataRefresh }: { onDataRefresh?: () => void } = {
     const { x, y } = mousePosition;
 
     const left = x + OFFSET + TOOLTIP_W > vw
-      ? x - OFFSET - TOOLTIP_W
-      : x + OFFSET;
+      ? Math.max(12, x - OFFSET - TOOLTIP_W)
+      : Math.min(vw - TOOLTIP_W - 12, x + OFFSET);
 
     const top = y + OFFSET + TOOLTIP_H > vh
-      ? y - OFFSET - TOOLTIP_H
-      : y + OFFSET;
+      ? Math.max(12, y - OFFSET - TOOLTIP_H)
+      : Math.min(vh - TOOLTIP_H - 12, y + OFFSET);
 
     return { left, top };
   };
@@ -345,83 +348,92 @@ export function StationMap({ onDataRefresh }: { onDataRefresh?: () => void } = {
         {hoveredStation && (() => {
           const pct = Math.round(Number(hoveredStation.capacityPercentage || 0));
           const colors = getStatusColor(hoveredStation.statusClassification);
+          const entryPax = Number(hoveredStation.entryPredicted ?? hoveredStation.predictedOccupancy ?? 0);
+          const entryThresh = Number(hoveredStation.entryThreshold ?? hoveredStation.threshold ?? 1500);
+          const exitPax = Number(hoveredStation.exitPredicted ?? hoveredStation.predictedOccupancy ?? 0);
+          const exitThresh = Number(hoveredStation.exitThreshold ?? hoveredStation.threshold ?? 500);
+
           return (
             <motion.div
-              className="fixed bg-[#FAFAFA] text-slate-800 rounded-xl p-3 shadow-2xl z-50 pointer-events-none min-w-[230px] border-2"
-              style={{
-                ...getTooltipStyle(),
-                borderColor: colors.fill,
-              }}
-              initial={{ opacity: 0, scale: 0.88, y: 4 }}
+              className="fixed bg-[#FAFAFA] text-slate-800 rounded-[12px] p-4 shadow-[0_12px_36px_rgba(0,0,0,0.14)] z-[9999] pointer-events-none min-w-[320px] sm:min-w-[340px] max-w-[92vw] border border-[#E5E7EB] font-['Inter']"
+              style={getTooltipStyle()}
+              initial={{ opacity: 0, scale: 0.92, y: 4 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.88 }}
+              exit={{ opacity: 0, scale: 0.92 }}
               transition={{ duration: 0.15 }}
             >
               {/* Header: Station Name & Badge */}
-              {(() => {
-                const cleanName = hoveredStation.name.replace(' Station', '').trim();
-                const stationThresholdMap: Record<string, number> = {
-                  'Recto': 1200, 'Legarda': 400, 'Pureza': 400, 'V. Mapa': 400, 'J. Ruiz': 400,
-                  'Gilmore': 400, 'Betty Go-Belmonte': 400, 'Araneta Center-Cubao': 1500,
-                  'Araneta Center Cubao': 1500, 'Anonas': 450, 'Katipunan': 500, 'Santolan': 500,
-                  'Marikina-Pasig': 500, 'Antipolo': 600
-                };
-                const defaultThresh = stationThresholdMap[cleanName] || 1200;
-                const threshPax = Number(hoveredStation.threshold || defaultThresh);
-                const predPax = hoveredStation.predictedOccupancy !== undefined && hoveredStation.predictedOccupancy !== null
-                  ? Number(hoveredStation.predictedOccupancy)
-                  : Math.round((pct / 100) * threshPax);
-                const actualCapacityPct = threshPax > 0 ? Math.round((predPax / threshPax) * 100) : Math.round(pct);
+              <div className="flex items-center justify-between pb-2.5 border-b border-[#F0F0F0] mb-3 gap-3">
+                <h3 className="font-bold text-[#1D293D] text-[14px] tracking-wide leading-snug flex-1 min-w-0 pr-1 truncate">
+                  {hoveredStation.name}
+                </h3>
+                <span
+                  className="text-[10px] font-extrabold px-2.5 py-0.5 rounded-[4px] uppercase tracking-widest shrink-0"
+                  style={{
+                    backgroundColor: `${colors.fill}18`,
+                    color: colors.fill,
+                    border: `1px solid ${colors.fill}40`,
+                  }}
+                >
+                  {colors.label}
+                </span>
+              </div>
 
-                return (
-                  <>
-                    <div className="flex items-center justify-between pb-2 border-b border-slate-200 mb-2">
-                      <h3 className="font-bold text-slate-900 text-sm leading-none">{hoveredStation.name}</h3>
-                      <span
-                        className="text-[10px] font-extrabold px-2 py-0.5 rounded-full uppercase tracking-wider shrink-0"
-                        style={{
-                          backgroundColor: `${colors.fill}18`,
-                          color: colors.fill,
-                          border: `1px solid ${colors.fill}`,
-                        }}
-                      >
-                        {colors.label}
-                      </span>
-                    </div>
+              {/* Volume Breakdown: Entry & Exit */}
+              <div className="space-y-2.5">
+                {/* Entry Flow */}
+                <div className="bg-white p-3 rounded-[8px] border border-[#E5E7EB] shadow-2xs">
+                  <div className="flex justify-between items-center text-xs mb-1 gap-4">
+                    <span className="text-[#1D293D] font-bold text-[12px] flex items-center gap-1.5 shrink-0">
+                      <span className="w-2 h-2 rounded-full bg-[#4B0082] inline-block shrink-0"></span>
+                      Entry Volume (Boarding)
+                    </span>
+                    <span className="font-extrabold text-[13px] text-[#4B0082] shrink-0 text-right">
+                      {entryPax.toLocaleString()} pax
+                    </span>
+                  </div>
+                  <div className="flex justify-between items-center text-[10px] text-slate-400 pl-3.5 font-medium">
+                    <span>Threshold Limit</span>
+                    <span className="font-semibold text-slate-600">{entryThresh.toLocaleString()} pax</span>
+                  </div>
+                </div>
 
-                    {/* Capacity & Volume Breakdown */}
-                    <div className="space-y-1.5">
-                      <div className="flex justify-between items-center text-xs">
-                        <span className="text-slate-500 font-semibold text-[11px]">Predicted Volume</span>
-                        <span className="font-extrabold text-xs" style={{ color: colors.fill }}>
-                          {predPax.toLocaleString()} pax
-                        </span>
-                      </div>
-                      <div className="flex justify-between items-center text-xs">
-                        <span className="text-slate-500 font-semibold text-[11px]">Station Threshold</span>
-                        <span className="font-bold text-xs text-slate-700">
-                          {threshPax.toLocaleString()} pax
-                        </span>
-                      </div>
-                      <div className="flex justify-between items-center text-xs pt-1 border-t border-slate-100">
-                        <span className="text-slate-500 font-semibold text-[11px]">Capacity Usage</span>
-                        <span className="font-bold text-xs" style={{ color: colors.fill }}>
-                          {actualCapacityPct}%
-                        </span>
-                      </div>
-                      <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden border border-slate-300/60 mt-1">
-                        <div
-                          className="h-full rounded-full transition-all duration-300"
-                          style={{
-                            width: `${Math.min(100, actualCapacityPct)}%`,
-                            backgroundColor: colors.fill,
-                          }}
-                        />
-                      </div>
-                    </div>
-                  </>
-                );
-              })()}
+                {/* Exit Flow */}
+                <div className="bg-white p-3 rounded-[8px] border border-[#E5E7EB] shadow-2xs">
+                  <div className="flex justify-between items-center text-xs mb-1 gap-4">
+                    <span className="text-[#1D293D] font-bold text-[12px] flex items-center gap-1.5 shrink-0">
+                      <span className="w-2 h-2 rounded-full bg-[#3B82F6] inline-block shrink-0"></span>
+                      Exit Volume (Alighting)
+                    </span>
+                    <span className="font-extrabold text-[13px] text-[#3B82F6] shrink-0 text-right">
+                      {exitPax.toLocaleString()} pax
+                    </span>
+                  </div>
+                  <div className="flex justify-between items-center text-[10px] text-slate-400 pl-3.5 font-medium">
+                    <span>Threshold Limit</span>
+                    <span className="font-semibold text-slate-600">{exitThresh.toLocaleString()} pax</span>
+                  </div>
+                </div>
+
+                {/* Total Capacity Usage */}
+                <div className="pt-2 border-t border-[#F0F0F0] mt-2.5">
+                  <div className="flex justify-between items-center text-xs mb-1.5">
+                    <span className="text-slate-500 font-semibold text-[11px]">Peak Capacity Usage</span>
+                    <span className="font-extrabold text-xs" style={{ color: colors.fill }}>
+                      {pct}%
+                    </span>
+                  </div>
+                  <div className="w-full h-1.5 bg-[#E5E7EB] rounded-full overflow-hidden">
+                    <div
+                      className="h-full rounded-full transition-all duration-300"
+                      style={{
+                        width: `${Math.min(100, pct)}%`,
+                        backgroundColor: colors.fill,
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
             </motion.div>
           );
         })()}

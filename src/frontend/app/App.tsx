@@ -139,7 +139,7 @@ export default function App() {
             initial={{ opacity: 0, scale: 0.98 }}
             animate={{ opacity: 1, scale: 1 }}
             transition={{ duration: 0.5, ease: 'easeOut' }}
-            className="h-screen flex flex-col bg-gray-50 text-gray-900 font-['Inter'] overflow-hidden"
+            className="h-screen min-w-[960px] flex flex-col bg-gray-50 text-gray-900 font-['Inter'] overflow-x-auto overflow-y-hidden"
           >
             {/* Header */}
             <Header onLogout={async () => {
@@ -181,16 +181,16 @@ export default function App() {
 
                 {/* Live Monitoring Tab */}
                 <TabsContent value="live" className="min-h-0 mt-0 flex-1 overflow-y-auto pr-1 slim-scroll">
-                  <div className="grid grid-cols-1 lg:grid-cols-5 gap-4 items-start pb-4">
+                  <div className="grid grid-cols-5 gap-4 items-start pb-4 min-w-[920px]">
                     {/* Left Column: Metrics & Map */}
-                    <div className="lg:col-span-3 flex flex-col gap-4">
+                    <div className="col-span-3 flex flex-col gap-4">
                       <MetricsBar />
                       <div className="h-[700px]">
                         <StationMap onDataRefresh={handleNodeMapRefresh} />
                       </div>
                     </div>
                     {/* Right Column: Urban Trigger Feed */}
-                    <div className="lg:col-span-2">
+                    <div className="col-span-2">
                       <UrbanTriggerFeed />
                     </div>
                   </div>

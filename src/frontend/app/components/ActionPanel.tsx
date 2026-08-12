@@ -100,9 +100,7 @@ export function ActionPanel({ refreshSignal }: { refreshSignal?: number } = {}) 
   const [taskCompletionMap, setTaskCompletionMap] = useState<Record<string, boolean>>({});
 
   const fetchStatusData = useCallback(async () => {
-    const { data: statusData } = await fetchWithCache('protocol_task_status', async () => 
-      await supabase.schema('Analytics').from('protocol_task_status').select('*')
-    );
+    const { data: statusData } = await supabase.schema('Analytics').from('protocol_task_status').select('*');
     if (statusData) {
       const newExecStatus: Record<string, ExecutionStatus> = {};
       const newCompletionMap: Record<string, boolean> = {};
@@ -125,15 +123,21 @@ export function ActionPanel({ refreshSignal }: { refreshSignal?: number } = {}) 
 
   const fetchProtocols = useCallback(async () => {
     const [{ data: checklistData }, { data: routeMapData }] = await Promise.all([
-      fetchWithCache('active_checklists', async () => await supabase.schema('Analytics').from('prescriptive_active_checklists').select('*')),
-      fetchWithCache('route_map', async () => await supabase.schema('Analytics').from('predictive_topological_route_map').select('*'))
+      supabase.schema('Analytics').from('prescriptive_active_checklists').select('*'),
+      supabase.schema('Analytics').from('predictive_topological_route_map').select('*')
     ]);
 
     const data = (checklistData as any[]) || [];
 
     if (data || routeMapData) {
       const newStations = STATIONS.map(st => {
-         const stationData = data.filter(d => d.station_name === st.name || d.station_name.includes(st.name.split('-')[0]) || st.name.includes(d.station_name));
+         const cleanStr = (s: string) => (s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+         const stNorm = cleanStr(st.name);
+
+         const stationData = data.filter(d => {
+           const dNorm = cleanStr(d.station_name || '');
+           return dNorm === stNorm || dNorm.includes(stNorm) || stNorm.includes(dNorm);
+         });
          
          const protocolMap = new Map<string, ActionProtocol>();
          stationData.forEach(d => {
@@ -162,20 +166,13 @@ export function ActionPanel({ refreshSignal }: { refreshSignal?: number } = {}) 
          });
          
          const protocols = Array.from(protocolMap.values());
-         
-         let maxUtil = 0;
-         stationData.forEach(d => {
-           if (d.capacity_utilization > maxUtil) maxUtil = d.capacity_utilization;
-         });
-         
-         // Cross-reference with predictive_topological_route_map across all flow directions (entry/exit) using normalized string matching
-         const cleanStr = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+         // Status is derived EXCLUSIVELY from predictive_topological_route_map (capacity_percentage + status_classification)
+         // This mirrors StationMap's logic exactly. capacity_utilization from prescriptive_active_checklists
+         // is a different metric and must NOT be used for status classification.
          const stationRouteRows = (routeMapData as any[])?.filter(r => {
-           const rClean = cleanStr(r.station_name || '');
-           const rIdClean = cleanStr(r.station_id || '');
-           const stClean = cleanStr(st.name || '');
-           const stIdClean = cleanStr(st.id || '');
-           return rClean === stClean || rIdClean === stIdClean || stClean.includes(rClean) || rClean.includes(stClean);
+           const rNorm = cleanStr(r.station_name || '');
+           return rNorm === stNorm || stNorm.includes(rNorm) || rNorm.includes(stNorm);
          }) || [];
 
          let isRouteCritical = false;
@@ -190,14 +187,14 @@ export function ActionPanel({ refreshSignal }: { refreshSignal?: number } = {}) 
          });
 
          let status: 'urgent' | 'warning' | 'normal' = 'normal';
-         let statusText = 'No Active Alerts';
+         let statusText = 'Normal';
 
-         if (maxUtil >= 90 || isRouteCritical || maxRouteCapacity >= 90) {
+         if (isRouteCritical || maxRouteCapacity >= 90) {
            status = 'urgent';
            statusText = 'Critical Surge';
-         } else if (maxUtil >= 80 || isRouteWarning || maxRouteCapacity >= 80) {
+         } else if (isRouteWarning || maxRouteCapacity >= 80) {
            status = 'warning';
-           statusText = 'Elevated Load';
+           statusText = 'Warning / Elevated';
          } else if (protocols.length > 0) {
            statusText = 'Active Protocols';
          }

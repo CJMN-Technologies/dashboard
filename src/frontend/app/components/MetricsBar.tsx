@@ -56,13 +56,13 @@ export function MetricsBar() {
   );
 
   return (
-    <div className="bg-white rounded-[8px] border border-[#F2F2F2] shadow-[0_8px_30px_rgba(0,0,0,0.06)] px-8 py-5 metrics-bar-container w-full">
-      <div className="flex flex-col xl:flex-row items-center justify-between gap-6 h-full w-full">
+    <div className="bg-white rounded-[8px] border border-[#F2F2F2] shadow-[0_8px_30px_rgba(0,0,0,0.06)] px-4 py-3 metrics-bar-container w-full overflow-hidden">
+      <div className="flex flex-col lg:flex-row items-center justify-between gap-4 h-full w-full">
 
-        {/* ── Prediction Accuracy Gauge & KPI Stats ── */}
-        <div className="flex items-center gap-6 pl-2">
-          <div className="relative flex flex-col items-center">
-            <svg className="w-32 h-[5rem]" viewBox="0 0 100 68">
+        {/* ── Prediction Accuracy Gauge & KPI Stats (Compact Left Side) ── */}
+        <div className="flex items-center gap-3.5 pl-0.5 shrink-0">
+          <div className="relative flex flex-col items-center shrink-0">
+            <svg className="w-24 h-[3.8rem]" viewBox="0 0 100 68">
               {/* BG arc — full 180° */}
               <path d="M 10 50 A 40 40 0 0 1 90 50" fill="none" stroke="#e5e7eb" strokeWidth="9" strokeLinecap="round" />
               {/* Red zone — 0 % → 50 % */}
@@ -88,72 +88,70 @@ export function MetricsBar() {
                 {Math.round(modelAccuracy)}%
               </text>
             </svg>
-            <p className="text-[11px] font-bold tracking-widest uppercase opacity-60 mt-1 text-center text-[#1d293d]">
+            <p className="text-[10px] font-bold tracking-widest uppercase opacity-60 mt-0.5 text-center text-[#1d293d] whitespace-nowrap">
               Prediction Accuracy
             </p>
           </div>
 
           {/* KPI Model Performance Stats */}
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-center gap-2">
-              <div className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: confidenceColor }} />
-              <span className="text-xs font-bold text-gray-800 whitespace-nowrap">
-                Model Confidence:&nbsp;
+          <div className="flex flex-col gap-1 shrink-0">
+            <div className="flex items-center gap-1.5">
+              <div className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: confidenceColor }} />
+              <span className="text-[11px] font-bold text-gray-800 whitespace-nowrap">
+                Confidence:&nbsp;
                 <span style={{ color: confidenceColor }}>{confidenceLabel} ({modelAccuracy}%)</span>
               </span>
             </div>
 
-            <div className="flex items-center gap-2">
-              <div className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
-              <span className="text-xs font-semibold text-gray-700 whitespace-nowrap">
-                Forecast Accuracy:&nbsp;
+            <div className="flex items-center gap-1.5">
+              <div className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+              <span className="text-[11px] font-semibold text-gray-700 whitespace-nowrap">
+                Accuracy:&nbsp;
                 <span className="font-bold text-emerald-600">{mapeAccuracy}%</span>
-                <span className="text-gray-400 text-[11px] ml-1">(±{rmseError} pax RMSE)</span>
+                <span className="text-gray-400 text-[10px] ml-1">(±{rmseError} pax RMSE)</span>
               </span>
             </div>
 
-            <div className="flex items-center gap-2">
-              <div className="w-2.5 h-2.5 rounded-full bg-rose-500" />
-              <span className="text-xs font-semibold text-gray-700 whitespace-nowrap">
-                Model Error Rate:&nbsp;
+            <div className="flex items-center gap-1.5">
+              <div className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />
+              <span className="text-[11px] font-semibold text-gray-700 whitespace-nowrap">
+                Error Rate:&nbsp;
                 <span className="font-bold text-rose-600">{(Math.round((100 - mapeAccuracy) * 10) / 10).toFixed(1)}%</span>
-                <span className="text-gray-400 text-[11px] ml-1">(MAPE)</span>
+                <span className="text-gray-400 text-[10px] ml-1">(MAPE)</span>
               </span>
             </div>
 
-            <div className="flex items-center gap-2">
-              <div className={`w-2.5 h-2.5 rounded-full ${isLatencyAlarm ? 'bg-red-500 animate-pulse' : 'bg-gray-300'}`} />
-              <span className={`text-xs font-medium ${isLatencyAlarm ? 'text-red-600 font-bold' : 'text-gray-600'}`}>System Latency: {latency.toFixed(2)}s</span>
+            <div className="flex items-center gap-1.5">
+              <div className={`w-2 h-2 rounded-full shrink-0 ${isLatencyAlarm ? 'bg-red-500 animate-pulse' : 'bg-gray-300'}`} />
+              <span className={`text-[11px] font-medium ${isLatencyAlarm ? 'text-red-600 font-bold' : 'text-gray-600'}`}>Latency: {latency.toFixed(2)}s</span>
             </div>
 
-            <div className="flex items-center gap-2">
-              <div className="w-2.5 h-2.5 rounded-full bg-gray-300" />
-              <span className="text-xs text-gray-500">
+            <div className="flex items-center gap-1.5">
+              <div className="w-2 h-2 rounded-full bg-gray-300 shrink-0" />
+              <span className="text-[10px] text-gray-400">
                 Updated: {lastUpdate.toLocaleTimeString('en-PH', { hour: '2-digit', minute: '2-digit', hour12: true })}
               </span>
             </div>
           </div>
         </div>
 
-        <div className="hidden xl:block w-px self-stretch bg-gray-200 mx-2" />
+        <div className="hidden lg:block w-px self-stretch bg-gray-200 mx-2" />
 
-        {/* ── Capacity Levels ── */}
-        <div className="flex-1 px-4 py-2 flex flex-col items-center xl:items-start w-full">
+        {/* ── Capacity Levels (Expansive Right Side) ── */}
+        <div className="flex-1 px-2 py-1 flex flex-col items-start w-full min-w-0 justify-center">
           <SectionLabel>Capacity Levels</SectionLabel>
-          <div className="flex items-center gap-8 w-full mt-2 whitespace-nowrap">
+          <div className="flex items-center gap-3 sm:gap-4 lg:gap-5 w-full mt-1 whitespace-nowrap">
             {[
-              { color: '#22C55E', label: 'Normal Baseline', range: '<80%' },
-              { color: '#F59E0B', label: 'Warning',         range: '≥80%' },
-              { color: '#EF4444', label: 'Critical Surge',  range: '≥90%' },
+              { color: '#22C55E', label: 'Normal',         range: '<80%' },
+              { color: '#F59E0B', label: 'Warning',        range: '≥80%' },
+              { color: '#EF4444', label: 'Critical Surge', range: '≥90%' },
             ].map(({ color, label, range }) => (
-              <div key={label} className="flex flex-col sm:flex-row items-center gap-3">
-                <div className="flex items-center gap-2">
-                  <div className="w-4 h-4 rounded-full shrink-0 shadow-sm" style={{ backgroundColor: color }} />
-                  <span className="text-sm font-bold text-slate-800 tracking-wide">{label}</span>
-                </div>
+              <div key={label} className="flex items-center gap-1.5 shrink-0">
+                <div className="w-2.5 h-2.5 rounded-full shrink-0 shadow-xs" style={{ backgroundColor: color }} />
+                <span className="text-[11px] font-bold text-slate-800 tracking-tight whitespace-nowrap">{label}</span>
                 <span
-                  className="text-[10px] font-black px-2 py-0.5 rounded border border-black/5 whitespace-nowrap shrink-0"
-                  style={{ backgroundColor: color + '15', color }}
+                  className="text-[10px] font-extrabold px-1.5 py-0.5 rounded border border-black/5 whitespace-nowrap shrink-0"
+                  style={{ backgroundColor: color + '18', color }}
                 >
                   {range}
                 </span>
