@@ -14,7 +14,7 @@
   },
   "build": {
     "appId": "com.group11.dashboard",
-    "productName": "Group 11 Dashboard",
+    "productName": "Command Center Decision Support Dashboard",
     "directories": {
       "output": "dist"
     },

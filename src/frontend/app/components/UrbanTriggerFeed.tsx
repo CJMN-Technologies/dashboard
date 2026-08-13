@@ -20,10 +20,12 @@ export function UrbanTriggerFeed() {
         let mergedTriggers: any[] = [];
 
         if (liveFeedRes.data) {
-          // Filter out the backend-mirrored 'Ground Control System' incidents to prevent duplicates
-          // since we are fetching the rich high-fidelity ones directly from gcs.incidents
+          // Filter out backend-mirrored incidents, resolved items, and cancelled items
           mergedTriggers = liveFeedRes.data.filter(
-            (item: any) => item.source !== 'Ground Control System'
+            (item: any) => 
+              item.source !== 'Ground Control System' &&
+              item.urgency?.toLowerCase() !== 'resolved' &&
+              !item.is_cancelled
           );
         } else if (liveFeedRes.error) {
           console.error("Error fetching live feed:", liveFeedRes.error);
@@ -34,13 +36,17 @@ export function UrbanTriggerFeed() {
           
           const mobileIncidents = incidentsRes.data
             .filter((incident: any) => {
-              // If duration_hours is set, only show the incident if it hasn't expired yet
+              // 1. If marked as resolved, immediately filter it out from the dashboard
+              if (incident.status?.toLowerCase() === 'resolved' || incident.resolved_at !== null) {
+                return false;
+              }
+              // 2. If duration_hours is set, only show while within the active duration window
               if (incident.duration_hours) {
                 const createdAtTime = new Date(incident.created_at).getTime();
                 const expirationTime = createdAtTime + (incident.duration_hours * 60 * 60 * 1000);
                 return now <= expirationTime;
               }
-              // If no duration set (e.g. older data), just show it
+              // Active non-resolved incident without explicit duration
               return true;
             })
             .map((incident: any) => ({
@@ -179,12 +185,12 @@ export function UrbanTriggerFeed() {
     }
   };
 
-  // Fixed source filter chips
+  // Fixed source filter chips aligned with Dashboard theme (#2F4F4F & Inter typography)
   const SOURCE_TYPES = [
-    { key: 'mobile-app', label: 'Mobile App', dotColor: '#6366F1' },
-    { key: 'lgu',        label: 'LGU',        dotColor: '#3B82F6' },
-    { key: 'weather',    label: 'Weather',    dotColor: '#0EA5E9' },
-    { key: 'academic',   label: 'Academic',   dotColor: '#A855F7' },
+    { key: 'mobile-app', label: 'Mobile App', Icon: Smartphone,      iconColor: 'text-indigo-600' },
+    { key: 'lgu',        label: 'LGU',        Icon: Building2,       iconColor: 'text-blue-600' },
+    { key: 'weather',    label: 'Weather',    Icon: CloudLightning,  iconColor: 'text-sky-600' },
+    { key: 'academic',   label: 'Academic',   Icon: GraduationCap,   iconColor: 'text-purple-600' },
   ];
 
   return (
@@ -234,30 +240,32 @@ export function UrbanTriggerFeed() {
           ))}
         </div>
 
-        {/* Row 3: Source filters — subtle, secondary */}
-        <div className="flex items-center justify-start sm:justify-center gap-1.5 overflow-x-auto hide-scrollbar mb-3 pb-0.5">
-          <span className="text-[9px] font-bold text-slate-400 uppercase tracking-widest mr-1 shrink-0">
-            Sources:
+        {/* Row 3: Source filters — aligned 100% with Dashboard theme */}
+        <div className="flex items-center justify-start sm:justify-center gap-1.5 overflow-x-auto hide-scrollbar mb-3 py-0.5">
+          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mr-1 shrink-0">
+            SOURCES:
           </span>
-          {SOURCE_TYPES.map(src => (
-            <button
-              key={src.key}
-              onClick={() => setActiveSourceFilter(activeSourceFilter === src.key ? 'ALL' : src.key)}
-              className={`
-                inline-flex items-center gap-1 px-2.5 py-1 rounded-[8px] text-[10px] font-semibold transition-all border shrink-0 cursor-pointer
-                ${activeSourceFilter === src.key
-                  ? 'bg-slate-700 text-white border-slate-700 shadow-sm'
-                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50 hover:border-slate-400 hover:text-slate-800 shadow-sm'
-                }
-              `}
-            >
-              <span
-                className="w-1.5 h-1.5 rounded-full shrink-0 block"
-                style={{ backgroundColor: src.dotColor }}
-              />
-              {src.label}
-            </button>
-          ))}
+
+          {SOURCE_TYPES.map(src => {
+            const isActive = activeSourceFilter === src.key;
+            return (
+              <button
+                key={src.key}
+                type="button"
+                onClick={() => setActiveSourceFilter(isActive ? 'ALL' : src.key)}
+                className={`
+                  inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] text-[11px] font-['Inter'] font-semibold transition-all border shrink-0 cursor-pointer shadow-sm
+                  ${isActive
+                    ? 'bg-[#2F4F4F] text-white border-[#2F4F4F]'
+                    : 'bg-white text-[#2F2F2F] border-slate-200 hover:bg-slate-50 hover:border-slate-300'
+                  }
+                `}
+              >
+                <src.Icon className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-white' : src.iconColor}`} />
+                <span>{src.label}</span>
+              </button>
+            );
+          })}
         </div>
 
         {/* Short Description */}
@@ -366,7 +374,7 @@ export function UrbanTriggerFeed() {
               })
               .map((trigger, index) => {
                 const meta = getSourceMeta(trigger.source_type);
-                const showSourceChip = trigger.source_type === 'mobile-app' || trigger.source_type === 'lgu' || trigger.source_type === 'pagasa' || trigger.source_type === 'institution';
+                const showSourceChip = true;
 
                 return (
                   <div

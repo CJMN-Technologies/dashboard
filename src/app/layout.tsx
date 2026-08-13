@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import '../frontend/styles/index.css';
 
 export const metadata: Metadata = {
-  title: 'Group 11 - Dashboard',
+  title: 'Command Center Decision Support Dashboard',
   description: 'This web app provides real-time insights and predictive analytics for LRT-2 station management, enhancing operational efficiency and commuter experience.',
   robots: 'noindex, nofollow',
 };

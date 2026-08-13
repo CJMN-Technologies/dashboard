@@ -243,29 +243,171 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
   const [sliderIndex, setSliderIndex] = useState<number>(0);
   const [zoomFactor, setZoomFactor] = useState<number>(3.5);
   const [isExpandedModalOpen, setIsExpandedModalOpen] = useState<boolean>(false);
-  const [dbEventsMap, setDbEventsMap] = useState<Record<number, { time: string; event: string; source?: string }[]>>({});
+  const [dbEventsMap, setDbEventsMap] = useState<Record<number, { time?: string; event: string; sources: string[] }[]>>({});
 
   useEffect(() => {
     const fetchDbEvents = async () => {
-      const { data, error } = await supabase
-        .schema('Analytics')
-        .from('predictive_known_events')
-        .select('*');
+      try {
+        const [knownRes, liveFeedRes, incidentsRes] = await Promise.all([
+          supabase.schema('Analytics').from('predictive_known_events').select('*'),
+          supabase.schema('Analytics').from('descriptive_live_event_feed').select('*').order('time', { ascending: false }).limit(50),
+          supabase.schema('gcs').from('incidents').select('*').order('created_at', { ascending: false }).limit(50)
+        ]);
 
-      if (!error && data && data.length > 0) {
-        const grouped: Record<number, { time: string; event: string; source?: string }[]> = {};
-        data.forEach((row: any) => {
-          const h = Number(row.horizon_index);
-          if (!grouped[h]) grouped[h] = [];
-          if (!grouped[h].some(e => e.time === row.time && e.event === row.event)) {
-            grouped[h].push({ time: row.time, event: row.event, source: row.source_name });
-          }
+        const grouped: Record<number, { time?: string; event: string; sources: string[] }[]> = {
+          0: [], 1: [], 2: [], 3: [], 4: [], 5: [], 6: []
+        };
+
+        const rawDbEvents = (knownRes.data && knownRes.data.length > 0) ? knownRes.data : [];
+
+        // Helper map to consolidate sources per horizon and event title
+        const horizonEventMaps: Record<number, Map<string, { time?: string; event: string; sources: Set<string> }>> = {
+          0: new Map(), 1: new Map(), 2: new Map(), 3: new Map(), 4: new Map(), 5: new Map(), 6: new Map()
+        };
+
+        // Important events filter for Quarters (2..5) and 1 Year (6)
+        const isImportantEvent = (evtName: string) => {
+          const lower = evtName.toLowerCase();
+          return lower.includes('holiday') || lower.includes('feast') || lower.includes('nazarene') || 
+                 lower.includes('chinese new year') || lower.includes('lantern') || lower.includes('holy week') || 
+                 lower.includes('labor day') || lower.includes('independence') || lower.includes('undas') || 
+                 lower.includes('christmas') || lower.includes('new year') || lower.includes('strike') || 
+                 lower.includes('welga') || lower.includes('red alert') || lower.includes('suspension');
+        };
+
+        // Helper check to filter out weather events from Known Events (24h requirement: ONLY LGU or Academic)
+        const isWeatherEvent = (item: any) => {
+          const src = (item.source || item.source_name || '').toLowerCase();
+          const srcType = (item.source_type || item.category || '').toLowerCase();
+          const msg = (item.message || item.event || '').toLowerCase();
+          return srcType === 'weather' || src.includes('weather') || src.includes('open-meteo') || msg.includes('temp:') || msg.includes('rain:');
+        };
+
+        if (rawDbEvents.length > 0) {
+          rawDbEvents.forEach((row: any) => {
+            const h = Number(row.horizon_index);
+            if (h >= 0 && h <= 6) {
+              const eventTitle = row.event;
+              // 24 Hours (h=0) must ONLY show LGU or Academic events (exclude weather)
+              if (h === 0 && isWeatherEvent(row)) {
+                return;
+              }
+              // For Quarters (2..5) and 1Y (6), filter ONLY important events
+              if (h >= 2 && h <= 6 && !isImportantEvent(eventTitle)) {
+                return;
+              }
+              const map = horizonEventMaps[h];
+              // 24 Hours (h=0) must NOT have a time prefix
+              const timeStr = h === 0 ? '' : (row.time || '');
+              const src = row.source_name || 'Scraped Event Source';
+
+              if (!map.has(eventTitle)) {
+                map.set(eventTitle, { time: timeStr, event: eventTitle, sources: new Set([src]) });
+              } else {
+                map.get(eventTitle)!.sources.add(src);
+              }
+            }
+          });
+        } else {
+          // Fallback to static KNOWN_EVENTS array
+          KNOWN_EVENTS.forEach((list, h) => {
+            const map = horizonEventMaps[h];
+            list.forEach(row => {
+              const eventTitle = row.event;
+              if (h === 0 && isWeatherEvent(row)) {
+                return;
+              }
+              if (h >= 2 && h <= 6 && !isImportantEvent(eventTitle)) {
+                return;
+              }
+              const timeStr = h === 0 ? '' : row.time;
+              const src = row.source || 'Scraped Event Source';
+              if (!map.has(eventTitle)) {
+                map.set(eventTitle, { time: timeStr, event: eventTitle, sources: new Set([src]) });
+              } else {
+                map.get(eventTitle)!.sources.add(src);
+              }
+            });
+          });
+        }
+
+        // 2. Sync active live event feed into Horizon 0 (24h) and Horizon 1 (1w)
+        let liveEvents: { event: string; source: string; source_type?: string }[] = [];
+
+        if (liveFeedRes.data) {
+          liveFeedRes.data
+            .filter((item: any) => item.source !== 'Ground Control System' && item.urgency?.toLowerCase() !== 'resolved' && !item.is_cancelled)
+            .forEach((item: any) => {
+              let cleanMsg = item.message || '';
+              if (cleanMsg.startsWith('Station: ')) {
+                const idx = cleanMsg.indexOf(' - ');
+                if (idx !== -1) cleanMsg = cleanMsg.substring(idx + 3).trim();
+              }
+              liveEvents.push({
+                event: cleanMsg,
+                source: item.source || 'Urban Advisory',
+                source_type: item.source_type || item.category || ''
+              });
+            });
+        }
+
+        if (incidentsRes.data) {
+          const now = Date.now();
+          incidentsRes.data
+            .filter((incident: any) => {
+              if (incident.status?.toLowerCase() === 'resolved' || incident.resolved_at !== null) return false;
+              if (incident.duration_hours) {
+                const createdTime = new Date(incident.created_at).getTime();
+                return now <= createdTime + (incident.duration_hours * 3600000);
+              }
+              return true;
+            })
+            .forEach((incident: any) => {
+              liveEvents.push({
+                event: `Station: ${incident.station_name} - ${incident.incident_type}`,
+                source: `Mobile App (${incident.reporter_username})`,
+                source_type: 'mobile-app'
+              });
+            });
+        }
+
+        // Add live events to 24h (h=0, no time string) and 1w (h=1)
+        liveEvents.forEach(le => {
+          [0, 1].forEach(h => {
+            // Requirement: Horizon 0 (24h) must NOT include Weather events!
+            if (h === 0 && isWeatherEvent(le)) {
+              return;
+            }
+
+            const map = horizonEventMaps[h];
+            const eventTitle = le.event;
+            const timeStr = h === 0 ? '' : 'Today';
+            if (!map.has(eventTitle)) {
+              map.set(eventTitle, { time: timeStr, event: eventTitle, sources: new Set([le.source]) });
+            } else {
+              map.get(eventTitle)!.sources.add(le.source);
+            }
+          });
         });
+
+        // Convert Map entries to dbEventsMap state object
+        for (let h = 0; h <= 6; h++) {
+          grouped[h] = Array.from(horizonEventMaps[h].values()).map(item => ({
+            time: item.time,
+            event: item.event,
+            sources: Array.from(item.sources)
+          }));
+        }
+
         setDbEventsMap(grouped);
+      } catch (err) {
+        console.error('Error fetching timeline events:', err);
       }
     };
 
     fetchDbEvents();
+    const interval = setInterval(fetchDbEvents, 10000);
+    return () => clearInterval(interval);
   }, []);
 
   // Instant Pre-Cache Initialization for 0ms Zero-Lag Slider Switching
@@ -614,27 +756,46 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
         </p>
         <div className="flex flex-wrap gap-2 items-center">
           {activeEvents.length > 0 ? (
-            activeEvents.map((item, index) => (
-              <div
-                key={`event-${sliderIndex}-${index}`}
-                title={`Source: ${item.source || 'Scraped Event Source'}`}
-                className="bg-[#EAE4F2] border border-[#D5C7E8] hover:border-[#4B0082] rounded-md px-2.5 py-1 flex items-center gap-1.5 shadow-sm transition-all cursor-help group relative"
-              >
-                <Calendar className="w-3.5 h-3.5 text-[#4B0082] shrink-0" />
-                <span className="text-[11px] text-[#4B0082] font-semibold tracking-tight">
-                  {item.time}: {item.event}
-                </span>
+            activeEvents.map((item: any, index: number) => {
+              const displayTime = item.time && item.time.trim().length > 0;
+              const sourceList = Array.isArray(item.sources) && item.sources.length > 0 
+                ? item.sources.join(' / ') 
+                : item.source || 'Scraped Event Source';
+              const isMultiSource = Array.isArray(item.sources) && item.sources.length > 1;
 
-                {/* Styled Hover Tooltip displaying School/Source */}
-                <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 hidden group-hover:flex flex-col items-center z-30 pointer-events-none whitespace-nowrap">
-                  <div className="bg-slate-900 text-white text-[10px] font-semibold px-2.5 py-1 rounded shadow-lg flex items-center gap-1 border border-slate-700">
-                    <span className="text-purple-300 font-bold">Source:</span>
-                    <span>{item.source || 'Scraped Event Source'}</span>
+              return (
+                <div
+                  key={`event-${sliderIndex}-${index}`}
+                  title={`Sources: ${sourceList}`}
+                  className="bg-[#EAE4F2] border border-[#D5C7E8] hover:border-[#4B0082] rounded-md px-2.5 py-1 flex items-center gap-1.5 shadow-sm transition-all cursor-help group relative"
+                >
+                  <Calendar className="w-3.5 h-3.5 text-[#4B0082] shrink-0" />
+                  <span className="text-[11px] text-[#4B0082] font-semibold tracking-tight">
+                    {displayTime ? `${item.time}: ${item.event}` : item.event}
+                  </span>
+
+                  {/* Styled Hover Popover displaying Consolidated Sources with full multi-line readability */}
+                  <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 hidden group-hover:flex flex-col items-center z-40 pointer-events-none">
+                    <div className="bg-slate-900/95 backdrop-blur-md text-white text-[11px] p-3 rounded-lg shadow-xl border border-slate-700/80 w-64 sm:w-72">
+                      <div className="flex items-center justify-between pb-1.5 mb-1.5 border-b border-slate-800">
+                        <span className="text-purple-300 font-bold text-[10px] uppercase tracking-wider">
+                          Reporting Source{isMultiSource ? 's' : ''} ({(Array.isArray(item.sources) ? item.sources : [sourceList]).length}):
+                        </span>
+                      </div>
+                      <div className="flex flex-col gap-1.5 max-h-40 overflow-y-auto hide-scrollbar">
+                        {(Array.isArray(item.sources) && item.sources.length > 0 ? item.sources : [sourceList]).map((src: string, sIdx: number) => (
+                          <div key={sIdx} className="flex items-start gap-1.5 text-slate-200 text-[10.5px] leading-tight">
+                            <span className="w-1.5 h-1.5 rounded-full bg-purple-400 shrink-0 mt-1" />
+                            <span className="font-medium break-words">{src}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="w-2.5 h-2.5 bg-slate-900/95 rotate-45 -mt-1 border-r border-b border-slate-700"></div>
                   </div>
-                  <div className="w-2 h-2 bg-slate-900 rotate-45 -mt-1 border-r border-b border-slate-700"></div>
                 </div>
-              </div>
-            ))
+              );
+            })
           ) : (
             <span className="text-xs text-slate-400 italic">No high-impact events recorded for this period.</span>
           )}
