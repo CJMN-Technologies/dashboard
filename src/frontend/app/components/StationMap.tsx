@@ -248,8 +248,8 @@ export function StationMap({ onDataRefresh }: { onDataRefresh?: () => void } = {
                   strokeDasharray="4,3"
                 />
 
-                {/* Pulsing glow ring for elevated stations */}
-                {pct >= 60 && (
+                {/* Pulsing glow ring for elevated stations (75% capacity and above) */}
+                {pct >= 75 && (
                   <motion.circle
                     cx={cx} cy={cy}
                     fill="none"
