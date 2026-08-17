@@ -106,18 +106,24 @@ export const getGranularityOptions = (horizonIndex: number) => {
 };
 
 /* ── Dynamic Reference Capacity Resolver ── */
-export const getDynamicRefCapacity = (horizon: number, stationId: string) => {
+export const getDynamicRefCapacity = (horizon: number, stationId: string, filterVal: string = 'ALL') => {
+  const isDaily = horizon === 1 || filterVal.startsWith('MONTH_') || filterVal.startsWith('DRILL_');
+  const isHourly = horizon === 0 || (horizon === 1 && filterVal.startsWith('DRILL_'));
   const st = LRT2_STATIONS.find(s => s.id === stationId) || LRT2_STATIONS[0];
-  if (stationId === 'ALL') {
-    return REF_CAPACITIES[horizon];
+
+  if (isHourly) {
+    return stationId === 'ALL'
+      ? { value: 4800, label: 'Hourly Capacity (4,800/hr)' }
+      : { value: st.capacityHour, label: `${st.name} Platform Limit (${st.capacityHour.toLocaleString()}/hr)` };
   }
-  if (horizon === 0) {
-    return { value: st.capacityHour, label: `${st.name} Platform Limit (${st.capacityHour.toLocaleString()}/hr)` };
-  } else if (horizon === 1) {
-    return { value: st.capacityDay, label: `${st.name} Daily Limit (${st.capacityDay.toLocaleString()}/day)` };
-  } else {
-    return { value: st.capacityMonth, label: `${st.name} Monthly Limit (${(st.capacityMonth / 1000000).toFixed(1)}M/mo)` };
+  if (isDaily) {
+    return stationId === 'ALL'
+      ? { value: 250000, label: 'Daily Capacity (250,000)' }
+      : { value: st.capacityDay, label: `${st.name} Daily Limit (${st.capacityDay.toLocaleString()}/day)` };
   }
+  return stationId === 'ALL'
+    ? { value: 7200000, label: 'Monthly Capacity (7.2M)' }
+    : { value: st.capacityMonth, label: `${st.name} Monthly Limit (${(st.capacityMonth / 1000000).toFixed(1)}M/mo)` };
 };
 
 /* ── Dataset per time horizon ── */
@@ -198,48 +204,7 @@ const getHorizonDateLabel = (index: number) => {
   }
 };
 
-/* ── Known events per horizon (Only official nationwide holidays for long horizons) ── */
-const KNOWN_EVENTS: { time: string; event: string; source?: string }[][] = [
-  // 0 — 24 Hours (Real DB events only, no static dummy events)
-  [],
-  // 1 — 1 Week (Real DB events only, no static dummy events)
-  [],
-  // 2 — Q1 (Jan - Mar)
-  [
-    { time: 'Jan', event: 'Feast of the Black Nazarene', source: 'Manila LGU / National Observance' },
-    { time: 'Feb', event: 'Chinese New Year (Special Holiday)', source: 'National Holiday' },
-    { time: 'Mar', event: 'Holy Week Observance (Regular Holiday)', source: 'National Holiday' },
-  ],
-  // 3 — Q2 (Apr - Jun)
-  [
-    { time: 'Apr', event: 'Araw ng Kagitingan (Regular Holiday)', source: 'National Holiday' },
-    { time: 'May', event: 'Labor Day (Regular Holiday)', source: 'National Holiday' },
-    { time: 'Jun', event: 'Independence Day (Regular Holiday)', source: 'National Holiday' },
-  ],
-  // 4 — Q3 (Jul - Sep)
-  [
-    { time: 'Aug', event: 'Ninoy Aquino Day & National Heroes Day', source: 'National Holiday' },
-    { time: 'Sep', event: 'Metro-wide Transport Strike', source: 'Transport Sector Advisory' },
-  ],
-  // 5 — Q4 (Oct - Dec)
-  [
-    { time: 'Nov', event: 'Undas (All Saints / All Souls Day)', source: 'National Holiday' },
-    { time: 'Nov', event: 'Bonifacio Day (Regular Holiday)', source: 'National Holiday' },
-    { time: 'Dec', event: 'Christmas & Rizal Day Holidays', source: 'National Holiday' },
-  ],
-  // 6 — 1 Year
-  [
-    { time: 'Jan', event: 'Feast of the Black Nazarene', source: 'Manila LGU / National Observance' },
-    { time: 'Feb', event: 'Chinese New Year', source: 'National Holiday' },
-    { time: 'Mar/Apr', event: 'Holy Week', source: 'National Holiday' },
-    { time: 'Apr', event: 'Araw ng Kagitingan', source: 'National Holiday' },
-    { time: 'May', event: 'Labor Day', source: 'National Holiday' },
-    { time: 'Jun', event: 'Independence Day', source: 'National Holiday' },
-    { time: 'Aug', event: 'National Heroes Day', source: 'National Holiday' },
-    { time: 'Nov', event: 'Undas & Bonifacio Day', source: 'National Holiday' },
-    { time: 'Dec', event: 'Christmas & Rizal Day Holidays', source: 'National Holiday' },
-  ],
-];
+
 
 /* ── Custom tooltip ── */
 function CustomTooltip({ active, payload, label, maxCapacity }: any) {
@@ -367,7 +332,7 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
           0: new Map(), 1: new Map(), 2: new Map(), 3: new Map(), 4: new Map(), 5: new Map(), 6: new Map()
         };
 
-        // Generic category names that should NEVER be shown as an event's name
+        // Generic category names and low notices that should NEVER be shown as an event's name
         const isGenericCategoryName = (name: string) => {
           if (!name) return true;
           const t = name.trim().toLowerCase();
@@ -383,50 +348,13 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
             t === 'weather advisory' ||
             t === 'regular class day' ||
             t === 'rain advisory' ||
+            t === 'academic & lgu advisory notice' ||
+            t === 'academic & lgu advisory' ||
+            t === 'advisory notice' ||
+            t === 'event notice' ||
+            t.includes('advisory notice') ||
             t.startsWith('[fallback]')
           );
-        };
-
-        // Strict nationwide events & specific holidays filter for Quarters (2..5) and 1 Year (6)
-        const isNationwideHolidayEvent = (evtName: string) => {
-          if (!evtName || isGenericCategoryName(evtName)) {
-            return false;
-          }
-
-          const lower = evtName.toLowerCase();
-          // Exclude campus-specific / academic milestones
-          if (
-            lower.includes("president's day") ||
-            lower.includes('presidents day') ||
-            lower.includes('academic break') ||
-            lower.includes('midterm') ||
-            lower.includes('exam') ||
-            lower.includes('enrollment') ||
-            lower.includes('graduation')
-          ) {
-            return false;
-          }
-
-          const specificHolidays = [
-            'new year', 'bagong taon',
-            'black nazarene', 'traslacion',
-            'chinese new year',
-            'edsa', 'people power',
-            'holy week', 'maundy thursday', 'good friday', 'black saturday', 'easter',
-            'araw ng kagitingan', 'day of valor',
-            'labor day',
-            'independence day', 'araw ng kalayaan',
-            'ninoy aquino', 'national heroes',
-            'transport strike', 'tigil pasada',
-            'undas', 'all saints', 'all souls',
-            'bonifacio day', 'bonifacio',
-            'immaculate conception',
-            'christmas', 'pasko', 'xmas', 'yuletide',
-            'rizal day',
-            'eid al-fitr', 'eid al-adha', "eid'l fitr", "eid'l adha", 'eid'
-          ];
-
-          return specificHolidays.some(h => lower.includes(h));
         };
 
         // Helper check to filter out weather events from Notable Events (24h and 1w requirement: ONLY LGU or Academic)
@@ -445,16 +373,12 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
             const h = Number(row.horizon_index);
             if (h >= 0 && h <= 6) {
               const eventTitle = row.event;
-              // Reject generic category names across all horizons
+              // Reject generic category names and placeholders
               if (isGenericCategoryName(eventTitle)) {
                 return;
               }
               // 24 Hours (h=0) and 1 Week (h=1) must NOT show weather events
               if ((h === 0 || h === 1) && isWeatherEvent(row)) {
-                return;
-              }
-              // For Quarters (2..5) and 1Y (6), filter ONLY specific nationwide events & holidays
-              if (h >= 2 && h <= 6 && !isNationwideHolidayEvent(eventTitle)) {
                 return;
               }
               const map = horizonEventMaps[h];
@@ -468,30 +392,6 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
                 map.get(eventTitle)!.sources.add(src);
               }
             }
-          });
-        } else {
-          // Fallback to static KNOWN_EVENTS array
-          KNOWN_EVENTS.forEach((list, h) => {
-            const map = horizonEventMaps[h];
-            list.forEach(row => {
-              const eventTitle = row.event;
-              if (isGenericCategoryName(eventTitle)) {
-                return;
-              }
-              if ((h === 0 || h === 1) && isWeatherEvent(row)) {
-                return;
-              }
-              if (h >= 2 && h <= 6 && !isNationwideHolidayEvent(eventTitle)) {
-                return;
-              }
-              const timeStr = h === 0 ? '' : row.time;
-              const src = row.source || 'Scraped Event Source';
-              if (!map.has(eventTitle)) {
-                map.set(eventTitle, { time: timeStr, event: eventTitle, sources: new Set([src]) });
-              } else {
-                map.get(eventTitle)!.sources.add(src);
-              }
-            });
           });
         }
 
@@ -579,8 +479,6 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
     };
 
     fetchDbEvents();
-    const interval = setInterval(fetchDbEvents, 10000);
-    return () => clearInterval(interval);
   }, []);
 
   // Compute dense active dataset applying station and time window filter
@@ -619,6 +517,17 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
       const minH   = Math.min(startH, endH);
       const maxH   = Math.max(startH, endH);
 
+      // Ensure terminal 22:00 operational hour is present if selected in window
+      if (maxH >= 22 && !grouped['22:00']) {
+        const b21 = grouped['21:00']?.baseline || 0;
+        const p21 = grouped['21:00']?.predicted || 0;
+        grouped['22:00'] = {
+          time: '22:00',
+          baseline: Math.round(b21 * 0.45),
+          predicted: Math.round(p21 * 0.45)
+        };
+      }
+
       let sparseData = Object.values(grouped)
         .map((d: any) => {
           const h = parseInt(d.time.split(':')[0], 10);
@@ -654,13 +563,29 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
           });
         }
 
+        // For hourly_threshold_baselines rows: median_volume = historical average (baseline),
+        // there is no 'predicted' column — use median_volume × 1.05 as a conservative forward estimate
         const grouped = filteredDayRows.reduce((acc: any, curr: any) => {
           const t = String(curr.hour_period || curr.time);
           if (!acc[t]) acc[t] = { time: t, baseline: 0, predicted: 0 };
-          acc[t].baseline += Number(curr.baseline || curr.median_volume || 0);
-          acc[t].predicted += Number(curr.predicted || curr.warning_threshold || curr.baseline || 0);
+          const medVol = Number(curr.median_volume || curr.baseline || 0);
+          acc[t].baseline += medVol;
+          // Use actual predicted if available (from joined view), else project as 105% of median
+          acc[t].predicted += Number(curr.predicted) || Math.round(medVol * 1.05);
           return acc;
         }, {});
+
+        // Ensure 22:00 is present if it falls in the operating window
+        if (!grouped['22:00']) {
+          const v21 = (grouped['21:00'] as any);
+          if (v21) {
+            grouped['22:00'] = {
+              time: '22:00',
+              baseline: Math.round(v21.baseline * 0.45),
+              predicted: Math.round(v21.predicted * 0.45),
+            };
+          }
+        }
 
         const sparseData = Object.values(grouped).sort((a: any, b: any) => {
           const hA = parseInt(a.time.split(':')[0], 10);
@@ -704,17 +629,17 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
       return generateDenseData(sparseData, 1);
     }
 
-    // ── 2. Quarters 1–4 ($h=2..5): 3-Month Overview or 30-Day Daily Breakdown ──
+    // ── 2. Quarters 1–4 ($h=2..5): 3-Month Overview or Specific Month Daily Breakdown ──
     if (horizon >= 2 && horizon <= 5) {
       if (filterVal.startsWith('MONTH_')) {
         const quarterMonthsMap: Record<number, number[]> = {
-          2: [1, 2, 3],
-          3: [4, 5, 6],
-          4: [7, 8, 9],
-          5: [10, 11, 12]
+          2: [1, 2, 3],     // Q1: Jan, Feb, Mar
+          3: [4, 5, 6],     // Q2: Apr, May, Jun
+          4: [7, 8, 9],     // Q3: Jul, Aug, Sep
+          5: [10, 11, 12]   // Q4: Oct, Nov, Dec
         };
         const mIdx = parseInt(filterVal.replace('MONTH_', ''), 10) - 1;
-        const targetMonthNum = quarterMonthsMap[horizon]?.[mIdx] || 1;
+        const targetMonthNum = quarterMonthsMap[horizon]?.[mIdx] || (horizon - 2) * 3 + 1;
         const dailyRows = monthDailyDataRef.current[targetMonthNum] || [];
 
         let filteredDaily = dailyRows;
@@ -726,20 +651,27 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
           });
         }
 
+        // Group by day of month / date (time_label e.g. "Jan 01", "Jan 02", etc.)
+        const monthShortNames = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        const mName = monthShortNames[targetMonthNum] || '';
+
         const grouped = filteredDaily.reduce((acc: any, curr: any) => {
-          const t = String(curr.time || curr.date);
-          if (!acc[t]) acc[t] = { time: t, baseline: 0, predicted: 0 };
+          const dayInt = Number(curr.day);
+          const dayNum = String(dayInt).padStart(2, '0');
+          const t = `${mName} ${dayNum}`;
+
+          if (!acc[t]) acc[t] = { time: t, baseline: 0, predicted: 0, dayInt };
           acc[t].baseline += Number(curr.baseline || 0);
           acc[t].predicted += Number(curr.predicted || 0);
           return acc;
         }, {});
 
         const sparseData = Object.values(grouped).sort((a: any, b: any) => {
-          return a.time.localeCompare(b.time);
+          return (a.dayInt || 0) - (b.dayInt || 0);
         }) as TimePoint[];
 
         if (sparseData.length > 0) {
-          return generateDenseData(sparseData, 2);
+          return generateDenseData(sparseData, horizon);
         }
       }
 
@@ -819,119 +751,115 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
 
   const [activeData, setActiveData] = useState<any[]>(() => cacheRef.current[0] || generateDenseData(CHART_DATASETS[0], 0));
 
-  // Recompute dataset whenever station, time window, hours, or sliderIndex changes
+  // Instantaneous 0ms In-Memory Recomputation on any filter change
   useEffect(() => {
-    if (rawDbRowsRef.current[sliderIndex] && rawDbRowsRef.current[sliderIndex].length > 0) {
-      const processed = computeActiveDataset(
-        rawDbRowsRef.current[sliderIndex],
-        sliderIndex,
-        selectedStation,
-        timeFilter,
-        startHour,
-        endHour
-      );
-      setActiveData(processed);
-    }
+    const horizonData = rawDbRowsRef.current[sliderIndex] || CHART_DATASETS[sliderIndex];
+    const processed = computeActiveDataset(
+      horizonData,
+      sliderIndex,
+      selectedStation,
+      timeFilter,
+      startHour,
+      endHour
+    );
+    setActiveData(processed);
   }, [selectedStation, timeFilter, startHour, endHour, sliderIndex]);
 
+  // One-time Consolidated Boot Pre-loader & Standing Multi-Schema Realtime Listener
   useEffect(() => {
-    // Set auto-cropped zoom scale (3.5x baseline) for immediate curve divergence visibility
     setZoomFactor(3.5);
 
-    const fetchData = async () => {
-      let viewName = 'predictive_passenger_volume_forecast_24h';
-      if (sliderIndex === 1) viewName = 'predictive_passenger_volume_forecast_1w';
-      else if (sliderIndex >= 2 && sliderIndex <= 6) viewName = 'predictive_passenger_volume_forecast_1y';
+    const fetchAllForecastData = async () => {
+      try {
+        const dailyPromises = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(mNum =>
+          supabase.schema('Analytics').from('predictive_passenger_volume_forecast_daily')
+            .select('*')
+            .eq('month', mNum)
+            .limit(1000)
+        );
 
-      let query = supabase.schema('Analytics').from(viewName).select('*');
+        const [h24Res, h1wRes, h1yRes, hourlyRes, ...dailyResults] = await Promise.all([
+          supabase.schema('Analytics').from('predictive_passenger_volume_forecast_24h').select('*').limit(5000),
+          supabase.schema('Analytics').from('predictive_passenger_volume_forecast_1w').select('*').limit(5000),
+          supabase.schema('Analytics').from('predictive_passenger_volume_forecast_1y').select('*').limit(5000),
+          supabase.schema('Analytics').from('hourly_threshold_baselines').select('*').eq('flow_type', 'entry').limit(5000),
+          ...dailyPromises
+        ]);
 
-      const quarterMonthsMap: Record<number, number[]> = {
-        2: [1, 2, 3],     // Q1: Jan, Feb, Mar
-        3: [4, 5, 6],     // Q2: Apr, May, Jun
-        4: [7, 8, 9],     // Q3: Jul, Aug, Sep
-        5: [10, 11, 12],  // Q4: Oct, Nov, Dec
-      };
+        if (h24Res.data && h24Res.data.length > 0) rawDbRowsRef.current[0] = h24Res.data;
+        if (h1wRes.data && h1wRes.data.length > 0) rawDbRowsRef.current[1] = h1wRes.data;
+        if (h1yRes.data && h1yRes.data.length > 0) {
+          rawDbRowsRef.current[2] = h1yRes.data.filter((r: any) => [1, 2, 3].includes(Number(r.month_num)));
+          rawDbRowsRef.current[3] = h1yRes.data.filter((r: any) => [4, 5, 6].includes(Number(r.month_num)));
+          rawDbRowsRef.current[4] = h1yRes.data.filter((r: any) => [7, 8, 9].includes(Number(r.month_num)));
+          rawDbRowsRef.current[5] = h1yRes.data.filter((r: any) => [10, 11, 12].includes(Number(r.month_num)));
+          rawDbRowsRef.current[6] = h1yRes.data;
+        }
 
-      if (sliderIndex >= 2 && sliderIndex <= 5) {
-        query = query.in('month_num', quarterMonthsMap[sliderIndex]);
-      }
+        if (hourlyRes.data && hourlyRes.data.length > 0) {
+          const dMap: Record<number, any[]> = {};
+          hourlyRes.data.forEach((r: any) => {
+            const dow = r.day_of_week;
+            if (!dMap[dow]) dMap[dow] = [];
+            dMap[dow].push(r);
+          });
+          dayHourlyDataRef.current = dMap;
+        }
 
-      // Simultaneously preload day-hourly baselines for 1W day drilldowns and monthly daily views
-      const [mainRes, hourlyRes, monthDailyRes] = await Promise.all([
-        query,
-        supabase.schema('Analytics').from('hourly_threshold_baselines').select('*').eq('flow_type', 'entry'),
-        supabase.schema('Analytics').from('predictive_passenger_volume_forecast_1m').select('*')
-      ]);
-
-      if (hourlyRes.data && hourlyRes.data.length > 0) {
-        const dMap: Record<number, any[]> = {};
-        hourlyRes.data.forEach((r: any) => {
-          const dow = r.day_of_week;
-          if (!dMap[dow]) dMap[dow] = [];
-          dMap[dow].push(r);
-        });
-        dayHourlyDataRef.current = dMap;
-      }
-
-      if (monthDailyRes.data && monthDailyRes.data.length > 0) {
         const mMap: Record<number, any[]> = {};
-        monthDailyRes.data.forEach((r: any) => {
-          const dObj = new Date(r.date || r.time);
-          const mNum = !isNaN(dObj.getMonth()) ? dObj.getMonth() + 1 : 1;
-          if (!mMap[mNum]) mMap[mNum] = [];
-          mMap[mNum].push(r);
+        dailyResults.forEach((res, idx) => {
+          const mNum = idx + 1;
+          if (res.data && res.data.length > 0) {
+            mMap[mNum] = res.data;
+          }
         });
         monthDailyDataRef.current = mMap;
-      }
 
-      if (!mainRes.error && mainRes.data && mainRes.data.length > 0) {
-        rawDbRowsRef.current[sliderIndex] = mainRes.data;
+        // Immediately compute from preloaded in-memory store
+        const currentData = rawDbRowsRef.current[sliderIndex] || CHART_DATASETS[sliderIndex];
         const processed = computeActiveDataset(
-          mainRes.data,
+          currentData,
           sliderIndex,
           selectedStation,
           timeFilter,
           startHour,
           endHour
         );
-        cacheRef.current[sliderIndex] = processed;
         setActiveData(processed);
-      } else {
-        const rawData = CHART_DATASETS[sliderIndex];
-        const processed = generateDenseData(rawData, sliderIndex);
-        cacheRef.current[sliderIndex] = processed;
-        setActiveData(processed);
+      } catch (err) {
+        console.error('Error preloading forecast dataset:', err);
       }
     };
 
-    fetchData();
+    fetchAllForecastData();
 
-    // Supabase Realtime subscription for automatic instant UI updates when database changes
-    const channel = supabase
-      .channel(`predictive-timeline-${sliderIndex}`)
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'Analytics' },
-        () => {
-          fetchData();
-        }
-      )
+    // Standing Realtime listener across Analytics, external, and gcs schemas with debounced silent refresh
+    let debounceTimer: NodeJS.Timeout | null = null;
+    const debouncedRefresh = () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        fetchAllForecastData();
+      }, 300);
+    };
+
+    const realtimeChannel = supabase
+      .channel('predictive_forecast_multi_schema_sync')
+      .on('postgres_changes', { event: '*', schema: 'Analytics' }, debouncedRefresh)
+      .on('postgres_changes', { event: '*', schema: 'external' }, debouncedRefresh)
+      .on('postgres_changes', { event: '*', schema: 'gcs' }, debouncedRefresh)
       .subscribe();
 
     return () => {
-      supabase.removeChannel(channel);
+      if (debounceTimer) clearTimeout(debounceTimer);
+      supabase.removeChannel(realtimeChannel);
     };
-  }, [sliderIndex]);
+  }, []);
 
   const activeTicks    = activeData.filter(d => d.tickLabel).map(d => d.time);
   const [yMin, yMax]   = Y_DOMAINS[sliderIndex];
-  const refCap         = getDynamicRefCapacity(sliderIndex, selectedStation);
-  // Horizons 0 (24h) and 1 (1w) strictly use REAL database/live-feed events only (never fallback to dummy arrays)
-  const activeEvents   = (sliderIndex === 0 || sliderIndex === 1)
-    ? (dbEventsMap[sliderIndex] || [])
-    : (dbEventsMap[sliderIndex] && dbEventsMap[sliderIndex].length > 0)
-      ? dbEventsMap[sliderIndex]
-      : (KNOWN_EVENTS[sliderIndex] || []);
+  const refCap         = getDynamicRefCapacity(sliderIndex, selectedStation, timeFilter);
+  // Notable Events across ALL horizons strictly use REAL database events only (zero hardcoded fallback)
+  const activeEvents   = dbEventsMap[sliderIndex] || [];
 
   /* ── Calculate Dynamic Y Domain based on Continuous Zoom Factor (1.0x - 10.0x) ── */
   const getYDomain = (): [number, number] => {
@@ -970,259 +898,153 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
   const isReductionActive = totalSurgeShift < 0;
 
   return (
-    <div className="h-full bg-white rounded-lg border border-[#F2F2F2] p-6 flex flex-col shadow-[0_8px_30px_rgba(0,0,0,0.06)] predictive-dashboard-content passenger-volume-forecast-card">
+    <div className="h-full bg-white rounded-lg border border-[#F2F2F2] p-5 flex flex-col shadow-[0_8px_30px_rgba(0,0,0,0.06)] predictive-dashboard-content passenger-volume-forecast-card">
 
-      {/* ── Header ── */}
-      <div className="mb-4 shrink-0">
-        <div className="flex items-center gap-3 mb-2 flex-wrap">
-          <TrendingUp className="w-5 h-5 text-black shrink-0" />
-          <h2 className="text-[14px] text-[#4B0082] tracking-widest uppercase font-normal shrink-0">
+      {/* ── Header Row ── */}
+      <div className="flex items-center justify-between gap-3 mb-3 shrink-0 flex-wrap">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <TrendingUp className="w-4 h-4 text-[#4B0082] shrink-0" />
+          <h2 className="text-[12px] text-[#4B0082] tracking-widest uppercase font-semibold shrink-0">
             Passenger Volume Forecast
           </h2>
-
-          {/* Dynamic Target Date Badge */}
-          <div className="flex items-center gap-1.5 bg-purple-50/90 border border-purple-200/90 text-[#4B0082] px-2.5 py-1 rounded-md shadow-sm shrink-0">
-            <Calendar className="w-3.5 h-3.5 text-[#4B0082] shrink-0" />
-            <span className="text-[10px] font-bold tracking-tight">
-              {getHorizonDateLabel(sliderIndex)}
-            </span>
-          </div>
-
-          <div className="ml-auto flex items-center gap-2 flex-wrap">
-            {/* Surge Condition Status Chip */}
-            <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md border shadow-sm ${
-              isSurgeActive ? 'bg-amber-50 border-amber-200 text-amber-800' :
-              isReductionActive ? 'bg-blue-50 border-blue-200 text-blue-800' :
-              'bg-slate-50 border-slate-200 text-slate-600'
-            }`}>
-              <span className="w-1.5 h-1.5 rounded-full shrink-0 block" style={{
-                backgroundColor: isSurgeActive ? '#F59E0B' : isReductionActive ? '#3B82F6' : '#94A3B8'
-              }} />
-              <span className="text-[10px] font-bold tracking-tight">
-                {isSurgeActive ? `Surge Forecast (+${surgePercentShift}%)` :
-                 isReductionActive ? `Volume Drop (${surgePercentShift}%)` :
-                 'Normal Baseline (0% Shift)'}
-              </span>
-            </div>
-
-            {/* Peak Headroom Chip */}
-            <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md border shadow-sm ${isPeakBreach ? 'bg-red-50 border-red-200' : 'bg-green-50 border-green-200'}`}>
-              <span className="text-[9px] font-bold text-gray-500 uppercase tracking-tighter">Peak Headroom:</span>
-              <span className={`text-[10px] font-black ${isPeakBreach ? 'text-red-700' : 'text-green-700'}`}>
-                {isPeakBreach ? '-' : '+'} {Math.abs(peakHeadroom).toLocaleString()} {isPeakBreach ? 'Breach' : 'Available'}
-              </span>
-            </div>
-
-            {/* Continuous Y-Axis Focus Zoom Slider */}
-            <div className="flex items-center gap-2 bg-purple-50/60 border border-purple-200/80 px-2.5 py-1 rounded-md shadow-sm">
-              <ZoomIn className="w-3.5 h-3.5 text-[#4B0082] shrink-0" />
-              <span className="text-[10px] font-bold text-[#4B0082] whitespace-nowrap">Y-Zoom:</span>
-              <input
-                type="range"
-                min="1.0"
-                max="10.0"
-                step="0.5"
-                value={zoomFactor}
-                onChange={(e) => setZoomFactor(parseFloat(e.target.value))}
-                className="w-20 accent-[#4B0082] cursor-pointer h-1.5 bg-purple-200 rounded-lg"
-                title="Drag to zoom into volume curve deltas"
-              />
-              <span className="text-[10px] font-mono font-bold text-[#4B0082] min-w-[28px]">
-                {zoomFactor.toFixed(1)}x
-              </span>
-            </div>
-
-            {/* Expand View Button */}
-            <button
-              onClick={() => setIsExpandedModalOpen(true)}
-              className="flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-bold bg-[#4B0082] text-white hover:bg-[#3b0066] transition-colors shadow-sm cursor-pointer"
-              title="Open Fullscreen Expanded View"
-            >
-              <Maximize2 className="w-3 h-3" />
-              <span>Expand View</span>
-            </button>
-
-            <span className="text-[10px] text-[#4B0082] bg-purple-50 border border-purple-200 rounded px-2 py-1 uppercase tracking-widest font-bold">
-              {SLIDER_MARKS[sliderIndex]}
-            </span>
+          <div className="flex items-center gap-1 bg-purple-50 border border-purple-200/80 text-[#4B0082] px-2 py-0.5 rounded text-[10px] font-semibold shrink-0">
+            <Calendar className="w-3 h-3 shrink-0" />
+            <span>{getHorizonDateLabel(sliderIndex)}</span>
           </div>
         </div>
-        <p className="text-sm text-slate-600 ml-8">
-          AI-powered predictions of passenger volume across multiple time horizons to anticipate capacity constraints.
-        </p>
+
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className={`flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-semibold ${
+            isSurgeActive ? 'bg-amber-50 border-amber-200 text-amber-800' :
+            isReductionActive ? 'bg-blue-50 border-blue-200 text-blue-800' :
+            'bg-slate-50 border-slate-200 text-slate-500'
+          }`}>
+            <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{
+              backgroundColor: isSurgeActive ? '#F59E0B' : isReductionActive ? '#3B82F6' : '#94A3B8'
+            }} />
+            {isSurgeActive ? `+${surgePercentShift}% Surge` :
+             isReductionActive ? `${surgePercentShift}% Drop` : 'Baseline'}
+          </div>
+
+          <div className={`flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-semibold ${isPeakBreach ? 'bg-red-50 border-red-200 text-red-700' : 'bg-green-50 border-green-200 text-green-700'}`}>
+            <span className="text-[9px] font-medium opacity-70">Headroom</span>
+            <span>{isPeakBreach ? '-' : '+'}{Math.abs(peakHeadroom).toLocaleString()}</span>
+          </div>
+
+          <div className="flex items-center gap-1.5 bg-purple-50/60 border border-purple-200/60 px-2 py-0.5 rounded">
+            <ZoomIn className="w-3 h-3 text-[#4B0082] shrink-0" />
+            <input type="range" min="1.0" max="10.0" step="0.5" value={zoomFactor}
+              onChange={(e) => setZoomFactor(parseFloat(e.target.value))}
+              className="w-16 accent-[#4B0082] cursor-pointer h-1 bg-purple-200 rounded" title="Y-axis zoom" />
+            <span className="text-[10px] font-mono font-bold text-[#4B0082] min-w-[28px]">{zoomFactor.toFixed(1)}x</span>
+          </div>
+
+          <button onClick={() => setIsExpandedModalOpen(true)}
+            className="flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-[#4B0082] text-white hover:bg-[#3b0066] transition-colors cursor-pointer">
+            <Maximize2 className="w-3 h-3" /><span>Expand</span>
+          </button>
+
+          <span className="text-[10px] text-[#4B0082] bg-purple-50 border border-purple-200 rounded px-2 py-0.5 uppercase tracking-widest font-bold">
+            {SLIDER_MARKS[sliderIndex]}
+          </span>
+        </div>
       </div>
 
-      {/* ── Station & Granularity / Custom Range Control Bar ── */}
-      <div className="mb-3 px-3 py-2 bg-gradient-to-r from-purple-50/70 via-slate-50 to-white border border-purple-100 rounded-lg flex items-center justify-between gap-3 flex-wrap shadow-xs">
-        <div className="flex items-center gap-4 flex-wrap">
-          {/* Station Filter Dropdown */}
+      {/* ── Controls Toolbar ── */}
+      <div className="mb-3 flex items-center gap-3 flex-wrap shrink-0">
+        <div className="flex items-center gap-1.5">
+          <MapPin className="w-3 h-3 text-[#4B0082] shrink-0" />
+          <select
+            value={selectedStation}
+            onChange={(e) => setSelectedStation(e.target.value)}
+            className="bg-white border border-slate-200 hover:border-[#4B0082] rounded px-2 py-1 text-[11px] font-semibold text-[#4B0082] focus:outline-none focus:ring-1 focus:ring-[#4B0082] cursor-pointer transition-colors"
+          >
+            {LRT2_STATIONS.map(st => (
+              <option key={st.id} value={st.id}>{st.name}</option>
+            ))}
+          </select>
+        </div>
+
+        <div className="h-3.5 w-px bg-slate-200 hidden sm:block" />
+
+        {sliderIndex === 0 ? (
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex items-center gap-1">
+              <Clock className="w-3 h-3 text-[#4B0082] shrink-0" />
+              <select value={startHour} onChange={(e) => { const v = e.target.value; setStartHour(v); if (parseInt(v) > parseInt(endHour)) setEndHour(v); }}
+                className="bg-white border border-slate-200 rounded px-1.5 py-0.5 text-[11px] font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#4B0082] cursor-pointer">
+                {LRT2_OPERATING_HOURS.map(h => <option key={`s-${h}`} value={h}>{h}</option>)}
+              </select>
+              <span className="text-[10px] text-slate-400">–</span>
+              <select value={endHour} onChange={(e) => { const v = e.target.value; setEndHour(v); if (parseInt(v) < parseInt(startHour)) setStartHour(v); }}
+                className="bg-white border border-slate-200 rounded px-1.5 py-0.5 text-[11px] font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#4B0082] cursor-pointer">
+                {LRT2_OPERATING_HOURS.map(h => <option key={`e-${h}`} value={h}>{h}</option>)}
+              </select>
+            </div>
+            <div className="flex items-center gap-1">
+              {[
+                { label: 'Full', start: '05:00', end: '22:00' },
+                { label: 'AM Peak', start: '06:00', end: '09:00' },
+                { label: 'Midday', start: '10:00', end: '15:00' },
+                { label: 'PM Peak', start: '16:00', end: '20:00' },
+                { label: 'Evening', start: '18:00', end: '22:00' },
+              ].map(p => {
+                const isActive = startHour === p.start && endHour === p.end;
+                return (
+                  <button key={p.label} onClick={() => { setStartHour(p.start); setEndHour(p.end); }}
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-semibold transition-all cursor-pointer ${isActive ? 'bg-[#4B0082] text-white' : 'bg-slate-100 text-slate-600 hover:bg-purple-50 hover:text-[#4B0082]'}`}
+                  >{p.label}</button>
+                );
+              })}
+            </div>
+          </div>
+        ) : (
           <div className="flex items-center gap-1.5">
-            <MapPin className="w-3.5 h-3.5 text-[#4B0082] shrink-0" />
-            <span className="text-[11px] font-bold text-slate-700">Station:</span>
-            <select
-              value={selectedStation}
-              onChange={(e) => setSelectedStation(e.target.value)}
-              className="bg-white border border-purple-200 hover:border-[#4B0082] rounded px-2 py-1 text-[11px] font-bold text-[#4B0082] focus:outline-none focus:ring-1 focus:ring-[#4B0082] shadow-xs cursor-pointer transition-colors"
-            >
-              {LRT2_STATIONS.map(st => (
-                <option key={st.id} value={st.id}>{st.name}</option>
+            <Clock className="w-3 h-3 text-[#4B0082] shrink-0" />
+            <select value={timeFilter} onChange={(e) => setTimeFilter(e.target.value)}
+              className="bg-white border border-slate-200 hover:border-slate-400 rounded px-2 py-1 text-[11px] font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#4B0082] cursor-pointer transition-colors">
+              {getGranularityOptions(sliderIndex).map(opt => (
+                <option key={opt.id} value={opt.id}>{opt.label}</option>
               ))}
             </select>
           </div>
+        )}
 
-          <div className="h-4 w-px bg-purple-200/80 hidden sm:block" />
-
-          {/* 24 Hours: Custom Start & End Hour Selectors + Presets */}
-          {sliderIndex === 0 ? (
-            <div className="flex items-center gap-2 flex-wrap">
-              <div className="flex items-center gap-1.5">
-                <Clock className="w-3.5 h-3.5 text-[#4B0082] shrink-0" />
-                <span className="text-[11px] font-bold text-slate-700">Hours:</span>
-                <div className="flex items-center gap-1">
-                  <select
-                    value={startHour}
-                    onChange={(e) => {
-                      const newStart = e.target.value;
-                      setStartHour(newStart);
-                      if (parseInt(newStart.split(':')[0], 10) > parseInt(endHour.split(':')[0], 10)) {
-                        setEndHour(newStart);
-                      }
-                    }}
-                    className="bg-white border border-slate-300 hover:border-[#4B0082] rounded px-1.5 py-0.5 text-[11px] font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#4B0082] shadow-xs cursor-pointer"
-                  >
-                    {LRT2_OPERATING_HOURS.map(h => (
-                      <option key={`start-${h}`} value={h}>{h}</option>
-                    ))}
-                  </select>
-                  <span className="text-[11px] font-bold text-slate-500">to</span>
-                  <select
-                    value={endHour}
-                    onChange={(e) => {
-                      const newEnd = e.target.value;
-                      setEndHour(newEnd);
-                      if (parseInt(newEnd.split(':')[0], 10) < parseInt(startHour.split(':')[0], 10)) {
-                        setStartHour(newEnd);
-                      }
-                    }}
-                    className="bg-white border border-slate-300 hover:border-[#4B0082] rounded px-1.5 py-0.5 text-[11px] font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#4B0082] shadow-xs cursor-pointer"
-                  >
-                    {LRT2_OPERATING_HOURS.map(h => (
-                      <option key={`end-${h}`} value={h}>{h}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              {/* Quick Preset Buttons */}
-              <div className="flex items-center gap-1 ml-1">
-                {[
-                  { label: 'Full Day', start: '05:00', end: '22:00' },
-                  { label: 'AM Peak', start: '06:00', end: '09:00' },
-                  { label: 'Midday', start: '10:00', end: '15:00' },
-                  { label: 'PM Peak', start: '16:00', end: '20:00' },
-                  { label: 'Evening', start: '18:00', end: '22:00' },
-                ].map(p => {
-                  const isActive = startHour === p.start && endHour === p.end;
-                  return (
-                    <button
-                      key={p.label}
-                      onClick={() => { setStartHour(p.start); setEndHour(p.end); }}
-                      className={`px-1.5 py-0.5 rounded text-[10px] font-bold transition-all cursor-pointer ${
-                        isActive
-                          ? 'bg-[#4B0082] text-white shadow-xs'
-                          : 'bg-white border border-purple-200 text-[#4B0082] hover:bg-purple-50'
-                      }`}
-                    >
-                      {p.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ) : (
-            /* Multi-Horizon Granularity / Time Sub-window Focus Dropdown */
-            <div className="flex items-center gap-1.5">
-              <Clock className="w-3.5 h-3.5 text-[#4B0082] shrink-0" />
-              <span className="text-[11px] font-bold text-slate-700">Granularity / Focus:</span>
-              <select
-                value={timeFilter}
-                onChange={(e) => setTimeFilter(e.target.value)}
-                className="bg-white border border-slate-300 hover:border-slate-400 rounded px-2 py-1 text-[11px] font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#4B0082] shadow-xs cursor-pointer transition-colors"
-              >
-                {getGranularityOptions(sliderIndex).map(opt => (
-                  <option key={opt.id} value={opt.id}>{opt.label}</option>
-                ))}
-              </select>
-            </div>
-          )}
-        </div>
-
-        {/* Dynamic Context Badge & Quick Reset */}
-        <div className="flex items-center gap-2">
-          {selectedStation !== 'ALL' && (
-            <div className="flex items-center gap-1 bg-[#4B0082]/10 border border-[#4B0082]/20 text-[#4B0082] px-2 py-0.5 rounded-md text-[10.5px] font-bold">
-              <span>Station: {LRT2_STATIONS.find(s => s.id === selectedStation)?.name}</span>
-              <button
-                onClick={() => setSelectedStation('ALL')}
-                className="hover:text-red-600 font-black text-xs ml-1 cursor-pointer transition-colors"
-                title="Reset to All Stations"
-              >
-                ×
-              </button>
-            </div>
-          )}
-
-          {sliderIndex === 0 && (startHour !== '05:00' || endHour !== '22:00') && (
-            <div className="flex items-center gap-1 bg-amber-50 border border-amber-200 text-amber-800 px-2 py-0.5 rounded-md text-[10.5px] font-bold">
-              <span>Window: {startHour} – {endHour}</span>
-              <button
-                onClick={() => { setStartHour('05:00'); setEndHour('22:00'); }}
-                className="hover:text-red-600 font-black text-xs ml-1 cursor-pointer transition-colors"
-                title="Reset to Full Day"
-              >
-                ×
-              </button>
-            </div>
-          )}
-
-          {sliderIndex > 0 && timeFilter !== 'ALL' && (
-            <div className="flex items-center gap-1 bg-amber-50 border border-amber-200 text-amber-800 px-2 py-0.5 rounded-md text-[10.5px] font-bold">
-              <span>Focus: {getGranularityOptions(sliderIndex).find(o => o.id === timeFilter)?.label}</span>
-              <button
-                onClick={() => setTimeFilter('ALL')}
-                className="hover:text-red-600 font-black text-xs ml-1 cursor-pointer transition-colors"
-                title="Reset to Full Horizon"
-              >
-                ×
-              </button>
-            </div>
-          )}
-
-          {(selectedStation !== 'ALL' || (sliderIndex === 0 && (startHour !== '05:00' || endHour !== '22:00')) || (sliderIndex > 0 && timeFilter !== 'ALL')) && (
-            <button
-              onClick={() => {
-                setSelectedStation('ALL');
-                setTimeFilter('ALL');
-                setStartHour('05:00');
-                setEndHour('22:00');
-              }}
-              className="flex items-center gap-1 text-[10px] font-bold text-slate-500 hover:text-[#4B0082] px-1.5 py-0.5 rounded hover:bg-purple-50 transition-colors cursor-pointer"
-              title="Reset all filters"
-            >
-              <RotateCcw className="w-2.5 h-2.5" />
-              <span>Reset</span>
+        {(selectedStation !== 'ALL' || (sliderIndex === 0 && (startHour !== '05:00' || endHour !== '22:00')) || (sliderIndex > 0 && timeFilter !== 'ALL')) && (
+          <div className="flex items-center gap-1.5 ml-auto">
+            {selectedStation !== 'ALL' && (
+              <span className="flex items-center gap-1 bg-[#4B0082]/10 text-[#4B0082] px-1.5 py-0.5 rounded text-[10px] font-semibold">
+                {LRT2_STATIONS.find(s => s.id === selectedStation)?.name}
+                <button onClick={() => setSelectedStation('ALL')} className="hover:text-red-600 font-black cursor-pointer">×</button>
+              </span>
+            )}
+            {sliderIndex === 0 && (startHour !== '05:00' || endHour !== '22:00') && (
+              <span className="flex items-center gap-1 bg-amber-50 border border-amber-200 text-amber-800 px-1.5 py-0.5 rounded text-[10px] font-semibold">
+                {startHour}–{endHour}
+                <button onClick={() => { setStartHour('05:00'); setEndHour('22:00'); }} className="hover:text-red-600 font-black cursor-pointer">×</button>
+              </span>
+            )}
+            {sliderIndex > 0 && timeFilter !== 'ALL' && (
+              <span className="flex items-center gap-1 bg-amber-50 border border-amber-200 text-amber-800 px-1.5 py-0.5 rounded text-[10px] font-semibold">
+                {getGranularityOptions(sliderIndex).find(o => o.id === timeFilter)?.label}
+                <button onClick={() => setTimeFilter('ALL')} className="hover:text-red-600 font-black cursor-pointer">×</button>
+              </span>
+            )}
+            <button onClick={() => { setSelectedStation('ALL'); setTimeFilter('ALL'); setStartHour('05:00'); setEndHour('22:00'); }}
+              className="flex items-center gap-1 text-[10px] font-semibold text-slate-400 hover:text-[#4B0082] cursor-pointer transition-colors">
+              <RotateCcw className="w-2.5 h-2.5" /> Reset
             </button>
-          )}
-        </div>
+          </div>
+        )}
       </div>
 
       {/* ── Chart area ── */}
-      <div className="relative w-full" style={{ height: '280px' }}>
+      <div className="relative w-full flex-1 min-h-0" style={{ minHeight: '220px', maxHeight: '290px' }}>
         <ResponsiveContainer width="100%" height="100%">
           <AreaChart
             key={`chart-${sliderIndex}-${zoomFactor}`}
             data={activeData}
-            margin={{ top: 10, right: 30, left: 0, bottom: 0 }}
+            margin={{ top: 8, right: 24, left: 0, bottom: 0 }}
           >
             <defs key="defs">
               <linearGradient id="baselineGradient-unique" x1="0" y1="0" x2="0" y2="1">
@@ -1235,46 +1057,46 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
               </linearGradient>
             </defs>
 
-            <CartesianGrid key="grid" strokeDasharray="3 3" stroke="#e5e7eb" />
+            <CartesianGrid key="grid" strokeDasharray="3 3" stroke="#f1f5f9" />
 
             <XAxis
-              key="x-axis"
+              key={`x-axis-${sliderIndex}-${startHour}-${endHour}`}
               dataKey="time"
-              stroke="#6b7280"
-              style={{ fontSize: '12px', fontFamily: 'system-ui, -apple-system, sans-serif' }}
+              stroke="#d1d5db"
+              tick={{ fill: '#94a3b8', fontSize: sliderIndex === 0 && activeTicks.length > 12 ? 9 : 10 }}
               ticks={activeTicks}
               tickFormatter={(val: string) => {
                  const d = activeData.find(dt => dt.time === val);
                  return d?.tickLabel || val;
               }}
-              interval="preserveStartEnd"
+              interval={0}
             />
 
             <YAxis
               key={`y-axis-${sliderIndex}-${zoomFactor}`}
-              stroke="#6b7280"
-              style={{ fontSize: '12px', fontFamily: 'system-ui, -apple-system, sans-serif' }}
+              stroke="#d1d5db"
+              tick={{ fill: '#94a3b8', fontSize: 10 }}
               domain={getYDomain()}
               allowDataOverflow={true}
-              tickCount={8}
+              tickCount={6}
               tickFormatter={(v: number) =>
                 v >= 1_000_000
-                  ? `${(v / 1_000_000).toFixed(2)}M`
+                  ? `${(v / 1_000_000).toFixed(1)}M`
                   : v >= 1_000
                   ? `${(v / 1_000).toFixed(0)}k`
                   : String(v)
               }
             />
 
-            <Tooltip 
-              key="tooltip" 
-              content={<CustomTooltip maxCapacity={refCap.value} />} 
-              cursor={{ stroke: '#4B0082', strokeWidth: 1.5, strokeDasharray: '4 4' }} 
+            <Tooltip
+              key="tooltip"
+              content={<CustomTooltip maxCapacity={refCap.value} />}
+              cursor={{ stroke: '#4B0082', strokeWidth: 1, strokeDasharray: '4 4' }}
             />
 
-            <Legend 
-              key="legend" 
-              content={<CustomLegend />} 
+            <Legend
+              key="legend"
+              content={<CustomLegend />}
               payload={[
                 { value: 'Predicted Volume', color: '#4B0082' },
                 { value: 'Historical Average', color: HISTORICAL_COLOR },
@@ -1282,7 +1104,6 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
               ]}
             />
 
-            {/* Capacity Reference Line */}
             {REF_CAPACITIES[sliderIndex] && (
               <ReferenceLine
                 key={`ref-cap-${sliderIndex}`}
@@ -1294,7 +1115,6 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
               />
             )}
 
-            {/* Historical Average — soft muted slate (dashed) */}
             <Area
               key="area-baseline"
               type="monotone"
@@ -1307,7 +1127,6 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
               isAnimationActive={false}
             />
 
-            {/* Predicted Volume — deep purple */}
             <Area
               key="area-predicted"
               type="monotone"
@@ -1321,12 +1140,11 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
           </AreaChart>
         </ResponsiveContainer>
 
-        {/* Simulation marker overlay */}
         {simulationTime && (
           <div className="absolute top-4 left-1/2 -translate-x-1/2 pointer-events-none">
             <div className="flex flex-col items-center">
-              <div className="h-8 w-px bg-[#4B0082] border-dashed border-l-2 border-[#4B0082]" />
-              <span className="text-xs text-[#4B0082] font-medium bg-white/90 px-2 py-1 rounded border border-purple-200 shadow-sm mt-1">
+              <div className="h-8 w-px border-dashed border-l-2 border-[#4B0082]" />
+              <span className="text-[10px] text-[#4B0082] font-medium bg-white/90 px-2 py-0.5 rounded border border-purple-200 shadow-sm mt-1">
                 Simulated Event
               </span>
             </div>
@@ -1334,18 +1152,15 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
         )}
       </div>
 
-      {/* ── Notable Events ── */}
-      <div className="mt-3 shrink-0 notable-events-container">
-        <p className="text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-2">
-          Notable Events:
-        </p>
-        <div className="flex flex-wrap gap-2 items-center">
+      {/* ── Notable Events (compact inline strip) ── */}
+      <div className="mt-2.5 shrink-0 notable-events-container">
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="text-[9.5px] font-bold text-slate-400 uppercase tracking-widest shrink-0">Events:</span>
           {activeEvents.length > 0 ? (
             activeEvents.map((item: any, index: number) => {
-              // 24 Hours (sliderIndex === 0) must NEVER display a time prefix
               const displayTime = sliderIndex !== 0 && item.time && item.time.trim().length > 0;
-              const sourceList = Array.isArray(item.sources) && item.sources.length > 0 
-                ? item.sources.join(' / ') 
+              const sourceList = Array.isArray(item.sources) && item.sources.length > 0
+                ? item.sources.join(' / ')
                 : item.source || 'Scraped Event Source';
               const isMultiSource = Array.isArray(item.sources) && item.sources.length > 1;
 
@@ -1353,14 +1168,13 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
                 <div
                   key={`event-${sliderIndex}-${index}`}
                   title={`Sources: ${sourceList}`}
-                  className="bg-[#EAE4F2] border border-[#D5C7E8] hover:border-[#4B0082] rounded-md px-2.5 py-1 flex items-center gap-1.5 shadow-sm transition-all cursor-help group relative"
+                  className="bg-[#EAE4F2] border border-[#D5C7E8] hover:border-[#4B0082] rounded px-2 py-0.5 flex items-center gap-1 shadow-sm transition-all cursor-help group relative"
                 >
-                  <Calendar className="w-3.5 h-3.5 text-[#4B0082] shrink-0" />
-                  <span className="text-[11px] text-[#4B0082] font-semibold tracking-tight">
+                  <Calendar className="w-3 h-3 text-[#4B0082] shrink-0" />
+                  <span className="text-[10px] text-[#4B0082] font-semibold">
                     {displayTime ? `${item.time}: ${item.event}` : item.event}
                   </span>
 
-                  {/* Styled Hover Popover displaying Consolidated Sources with full multi-line readability */}
                   <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 hidden group-hover:flex flex-col items-center z-40 pointer-events-none">
                     <div className="bg-slate-900/95 backdrop-blur-md text-white text-[11px] p-3 rounded-lg shadow-xl border border-slate-700/80 w-64 sm:w-72">
                       <div className="flex items-center justify-between pb-1.5 mb-1.5 border-b border-slate-800">
@@ -1383,19 +1197,17 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
               );
             })
           ) : (
-            <span className="text-xs text-slate-400 italic">No high-impact events recorded for this period.</span>
+            <span className="text-[10px] text-slate-400 italic">No high-impact events for this period.</span>
           )}
         </div>
       </div>
 
-      {/* ── Timeline Toggle ── */}
-      <div className="mt-5 pt-4 border-t border-[#F2F2F2] shrink-0">
-        <div className="relative pt-2 pb-2">
-          {/* Track background */}
+      {/* ── Timeline Slider ── */}
+      <div className="mt-4 pt-3 border-t border-[#F2F2F2] shrink-0">
+        <div className="relative pt-2 pb-1">
           <div className="absolute top-4 left-[2%] right-[2%] h-px bg-gray-200" />
-          
-                    <div 
-            className="relative w-full h-14 cursor-pointer select-none touch-none px-[2%] group"
+          <div
+            className="relative w-full h-12 cursor-pointer select-none touch-none px-[2%] group"
             onPointerDown={(e) => {
               e.currentTarget.setPointerCapture(e.pointerId);
               const rect = e.currentTarget.getBoundingClientRect();
@@ -1403,10 +1215,7 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
               const width = rect.width * 0.96;
               const x = Math.max(0, Math.min(e.clientX - startX, width));
               const nextIndex = Math.round((x / width) * (SLIDER_MARKS.length - 1));
-              if (nextIndex !== sliderIndex) {
-                setTimeFilter('ALL');
-                setSliderIndex(nextIndex);
-              }
+              if (nextIndex !== sliderIndex) { setTimeFilter('ALL'); setSliderIndex(nextIndex); }
             }}
             onPointerMove={(e) => {
               if (e.buttons > 0 && e.currentTarget.hasPointerCapture(e.pointerId)) {
@@ -1415,57 +1224,37 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
                 const width = rect.width * 0.96;
                 const x = Math.max(0, Math.min(e.clientX - startX, width));
                 const nextIndex = Math.round((x / width) * (SLIDER_MARKS.length - 1));
-                if (nextIndex !== sliderIndex) {
-                  setTimeFilter('ALL');
-                  setSliderIndex(nextIndex);
-                }
+                if (nextIndex !== sliderIndex) { setTimeFilter('ALL'); setSliderIndex(nextIndex); }
               }
             }}
           >
             <div className="relative w-full h-full">
-              {/* Animated Active Track Fill */}
-              <div 
+              <div
                 className="absolute top-[8px] left-0 h-[1.5px] bg-[#4B0082] transition-all duration-300 ease-out z-0 -translate-y-1/2"
                 style={{ width: `${sliderIndex * (100 / (SLIDER_MARKS.length - 1))}%` }}
               />
-
-              {/* Marks and Labels */}
               {SLIDER_MARKS.map((mark, i) => {
                 const isActive = i === sliderIndex;
                 const percent = i * (100 / (SLIDER_MARKS.length - 1));
                 return (
-                  <div 
+                  <div
                     key={`${mark}-${i}`}
                     className="absolute top-0 flex flex-col items-center justify-start w-20 -ml-10"
                     style={{ left: `${percent}%` }}
                   >
                     <div className="h-4 flex items-center justify-center relative w-full">
-                      {/* The tick mark */}
                       <div className={`w-[1.5px] h-2 transition-colors z-0 ${i <= sliderIndex ? 'bg-[#4B0082]' : 'bg-gray-300 group-hover:bg-gray-400'}`} />
-                      
-                      {/* The draggable handle overlay */}
-                      <div 
-                        className={`absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 transition-all duration-300 ease-out z-10 ${isActive ? 'scale-100 opacity-100' : 'scale-0 opacity-0 pointer-events-none'}`}
-                      >
+                      <div className={`absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 transition-all duration-300 ease-out z-10 ${isActive ? 'scale-100 opacity-100' : 'scale-0 opacity-0 pointer-events-none'}`}>
                         <div className="w-4 h-4 rounded-full border-2 border-[#4B0082] flex items-center justify-center bg-white shadow-md cursor-grab active:cursor-grabbing">
                           <div className="w-1.5 h-1.5 bg-[#4B0082] rounded-full" />
                         </div>
                       </div>
                     </div>
-                    
                     <span
-                      className={`text-[10px] font-bold tracking-wide mt-1 px-1.5 py-0.5 rounded-md transition-colors cursor-pointer select-none ${
-                        isActive 
-                          ? 'text-[#4B0082] bg-purple-50/50' 
-                          : i < sliderIndex 
-                            ? 'text-gray-500 hover:text-gray-700' 
-                            : 'text-gray-400 hover:text-gray-600'
+                      className={`text-[10px] font-bold tracking-wide mt-0.5 px-1 py-0.5 rounded transition-colors cursor-pointer select-none ${
+                        isActive ? 'text-[#4B0082]' : i < sliderIndex ? 'text-gray-500 hover:text-gray-700' : 'text-gray-400 hover:text-gray-600'
                       }`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setTimeFilter('ALL');
-                        setSliderIndex(i);
-                      }}
+                      onClick={(e) => { e.stopPropagation(); setTimeFilter('ALL'); setSliderIndex(i); }}
                     >
                       <span className="hidden xl:inline">{mark}</span>
                       <span className="xl:hidden">{SLIDER_MARKS_SHORT[i]}</span>
@@ -1659,15 +1448,16 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
                   <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
 
                   <XAxis
+                    key={`x-axis-modal-${sliderIndex}-${startHour}-${endHour}`}
                     dataKey="time"
                     stroke="#6b7280"
-                    style={{ fontSize: '12px' }}
+                    style={{ fontSize: '11px', fontFamily: 'system-ui, -apple-system, sans-serif' }}
                     ticks={activeTicks}
                     tickFormatter={(val: string) => {
                        const d = activeData.find(dt => dt.time === val);
                        return d?.tickLabel || val;
                     }}
-                    interval="preserveStartEnd"
+                    interval={0}
                   />
 
                   <YAxis

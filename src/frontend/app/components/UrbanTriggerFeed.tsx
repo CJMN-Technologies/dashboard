@@ -20,12 +20,22 @@ export function UrbanTriggerFeed() {
         let mergedTriggers: any[] = [];
 
         if (liveFeedRes.data) {
-          // Filter out backend-mirrored incidents, resolved items, and cancelled items
+          // Requirement: Weather events are always kept (even if low/normal).
+          // Academic, Academic Calendar, and LGU events are strictly filtered to Warning and Critical only (low events excluded).
           mergedTriggers = liveFeedRes.data.filter(
-            (item: any) => 
-              item.source !== 'Ground Control System' &&
-              item.urgency?.toLowerCase() !== 'resolved' &&
-              !item.is_cancelled
+            (item: any) => {
+              if (item.source === 'Ground Control System' || item.is_cancelled) return false;
+              const urg = (item.urgency || '').toLowerCase();
+              if (urg === 'resolved') return false;
+
+              const isWeather = (item.source_type || '').toLowerCase() === 'weather' || 
+                                (item.source || '').toLowerCase().includes('weather') ||
+                                (item.source || '').toLowerCase().includes('open-meteo');
+
+              if (isWeather) return true;
+
+              return urg === 'critical' || urg === 'warning' || urg === 'high';
+            }
           );
         } else if (liveFeedRes.error) {
           console.error("Error fetching live feed:", liveFeedRes.error);
@@ -40,7 +50,12 @@ export function UrbanTriggerFeed() {
               if (incident.status?.toLowerCase() === 'resolved' || incident.resolved_at !== null) {
                 return false;
               }
-              // 2. If duration_hours is set, only show while within the active duration window
+              // 2. STRICT: Only WARNING and CRITICAL incidents (never low / info)
+              const sev = (incident.severity || '').toLowerCase();
+              if (sev !== 'critical' && sev !== 'warning' && sev !== 'high' && sev !== 'medium') {
+                return false;
+              }
+              // 3. If duration_hours is set, only show while within the active duration window
               if (incident.duration_hours) {
                 const createdAtTime = new Date(incident.created_at).getTime();
                 const expirationTime = createdAtTime + (incident.duration_hours * 60 * 60 * 1000);
@@ -54,7 +69,7 @@ export function UrbanTriggerFeed() {
               source_type: 'mobile-app',
               source: `Mobile App (${incident.reporter_username})`,
               message: `Station: ${incident.station_name} - ${incident.incident_type}`,
-              urgency: incident.severity?.toLowerCase() || 'warning',
+              urgency: ['critical', 'high'].includes((incident.severity || '').toLowerCase()) ? 'critical' : 'warning',
               time: incident.created_at,
               station_name: incident.station_name,
               description: incident.description,
@@ -212,14 +227,14 @@ export function UrbanTriggerFeed() {
           </span>
         </div>
 
-        {/* Row 2: Urgency filters */}
+        {/* Row 2: Urgency filters (Strictly Warning & Critical only) */}
         <div className="flex items-center justify-center gap-2 w-full mb-2">
-          {(['ALL', 'CRITICAL', 'WARNING', 'LOW'] as const).map(filter => (
+          {(['ALL', 'CRITICAL', 'WARNING'] as const).map(filter => (
             <button
               key={filter}
               onClick={() => setActiveFilter(filter)}
               className={`
-                flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[8px] text-[11px] font-['Inter'] font-semibold transition-all border shrink-0
+                flex items-center justify-center gap-1.5 px-4 py-1.5 rounded-[8px] text-[11px] font-['Inter'] font-semibold transition-all border shrink-0
                 ${activeFilter === filter
                   ? 'bg-[#2F4F4F] text-white border-[#2F4F4F]'
                   : 'bg-white text-[#2F2F2F] border-gray-200 hover:bg-gray-50'
@@ -230,8 +245,7 @@ export function UrbanTriggerFeed() {
                 <span
                   className="w-1.5 h-1.5 rounded-full shrink-0 block"
                   style={{
-                    backgroundColor: filter === 'CRITICAL' ? '#FF0000' :
-                                    filter === 'WARNING' ? '#FFBF00' : '#87CEEB'
+                    backgroundColor: filter === 'CRITICAL' ? '#FF0000' : '#FFBF00'
                   }}
                 />
               )}

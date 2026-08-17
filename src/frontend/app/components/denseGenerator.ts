@@ -53,9 +53,8 @@ export function generateDenseData(
       const timeStr = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
       
       // Determine if a tick label should be displayed on the X-axis
-      const spanHours = (endTs - startTs) / 60;
-      const tickStep = spanHours > 12 ? 2 : 1; // every 2 hours if full day, every 1 hour if zoomed
-      const isTick = (ts % (tickStep * 60) === 0) || ts === startTs || ts === endTs;
+      // For accurate hourly indication across all custom and preset windows, emit a tick at EVERY integer hour (ts % 60 === 0)
+      const isTick = (ts % 60 === 0) || ts === startTs || ts === endTs;
 
       denseData.push({ time: timeStr, baseline, predicted, ts, tickLabel: isTick ? timeStr : undefined });
     }
@@ -204,7 +203,52 @@ export function generateDenseData(
     }));
   }
 
-  // ── 4. Fallback for custom discrete points (e.g. Daily Rollups) ──────────────
+  // ── 4. Monthly Daily Breakdown (28–32 days of a specific month) ────────────
+  const isMonthlyDaily = sparseData.length >= 15 && sparseData.length <= 32 && !isHourlyFormat && activeMonths.length === 0;
+  if (isMonthlyDaily) {
+    const numDays = sparseData.length;
+    const points = sparseData.map((d, i) => ({
+      ...d,
+      dayLabel: d.time,
+      ts: i * 10
+    }));
+
+    const startTs = 0;
+    const endTs   = (numDays - 1) * 10;
+
+    // Sub-sample with step = 2 (5 interpolation sub-points per day) for smooth curve
+    for (let ts = startTs; ts <= endTs; ts += 2) {
+      let i = 1;
+      while (i < points.length && points[i].ts < ts) i++;
+      const p0 = points[i - 1] || points[0];
+      const p1 = points[i] || points[points.length - 1];
+
+      const interval = (p1.ts - p0.ts) || 1;
+      const mu       = (ts - p0.ts) / interval;
+      const baseline = cosineInterpolate(p0.baseline, p1.baseline, Math.max(0, Math.min(1, mu)));
+      const predicted= cosineInterpolate(p0.predicted, p1.predicted, Math.max(0, Math.min(1, mu)));
+
+      const dayIdx = Math.min(numDays - 1, Math.round(ts / 10));
+      const currentDayLabel = sparseData[dayIdx].time;
+      const isDayTick = (ts % 10 === 0);
+
+      denseData.push({
+        time: isDayTick ? currentDayLabel : `${currentDayLabel} (${ts % 10})`,
+        baseline,
+        predicted,
+        ts,
+        tickLabel: isDayTick ? currentDayLabel : undefined
+      });
+    }
+
+    return denseData.map(d => ({
+      ...d,
+      baseline: Math.round(d.baseline),
+      predicted: Math.round(d.predicted),
+    }));
+  }
+
+  // ── 5. Fallback for custom discrete points (e.g. Arbitrary Rollups) ──────────
   const points = sparseData.map((d, i) => ({ ...d, ts: i * 10 }));
   const startTs = 0;
   const endTs   = (sparseData.length - 1) * 10;
