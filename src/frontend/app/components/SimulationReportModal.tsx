@@ -163,49 +163,123 @@ export function SimulationReportModal({ simulation, onClose }: SimulationReportM
     ];
   })();
 
-  /* Dynamic & Distinct Forecast Curve per Station + Operating Hours (05:00 to 22:00) */
-  const dynamicForecastData = useMemo(() => {
-    const startHour = parseInt((simulation.startTime || '15:00').split(':')[0]) || 15;
-    const durHours = parseInt((simulation.duration || '2').split(' ')[0]) || 2;
-    const stationSeed = cleanStationName.charCodeAt(0) + cleanStationName.charCodeAt(cleanStationName.length - 1);
-    const baselineBase = 25 + (stationSeed % 25);
+/* ── Realistic LRT-2 Diurnal Baseline Profile Generator ── */
+function getStationDiurnalBaseline(stationName: string, hour: number): number {
+  if (hour < 5.0 || hour > 22.0) return 0;
+  const norm = stationName.toLowerCase();
 
-    // Respect LRT-2 operating hours (05:00 AM to 22:00 / 10:00 PM)
-    let hours: number[];
-    if (startHour <= 5) {
-      // For 05:00 AM start, show 05:00 AM to 09:00 AM
-      hours = [5.0, 5.5, 6.0, 6.5, 7.0, 7.5, 8.0, 8.5, 9.0];
-    } else if (startHour >= 21) {
-      // For late night, cap at 22.0 (10:00 PM close)
-      hours = [18.0, 18.5, 19.0, 19.5, 20.0, 20.5, 21.0, 21.5, 22.0];
+  // 1. University Belt Archetype (Legarda, Pureza, Katipunan, V. Mapa, J. Ruiz)
+  if (norm.includes('legarda') || norm.includes('pureza') || norm.includes('katipunan') || norm.includes('mapa') || norm.includes('ruiz')) {
+    if (hour <= 6.0) return 18 + (hour - 5.0) * 16; // 18% -> 34%
+    if (hour <= 8.5) return 34 + Math.sin((hour - 6.0) / 2.5 * Math.PI) * 28; // Morning peak: ~62% at 07:15-07:45
+    if (hour <= 11.5) return 38 + Math.sin((hour - 8.5) / 3.0 * Math.PI) * 8; // Midday class baseline: ~42-46%
+    if (hour <= 13.5) return 44 + Math.sin((hour - 11.5) / 2.0 * Math.PI) * 12; // Lunch / class change peak: ~56%
+    if (hour <= 17.5) return 46 + Math.sin((hour - 13.5) / 4.0 * Math.PI) * 24; // Afternoon student dismissal peak: ~70% at 16:30
+    if (hour <= 20.0) return 48 - (hour - 17.5) / 2.5 * 24; // 48% -> 24%
+    return Math.max(8, 24 - (hour - 20.0) * 8); // Late night taper: 24% -> 8%
+  }
+
+  // 2. Commercial / High-Capacity Transit Hub Archetype (Recto, Araneta Center-Cubao, Anonas)
+  if (norm.includes('recto') || norm.includes('cubao') || norm.includes('araneta') || norm.includes('anonas')) {
+    if (hour <= 6.5) return 26 + (hour - 5.0) * 20; // 26% -> 56%
+    if (hour <= 9.0) return 56 + Math.sin((hour - 6.5) / 2.5 * Math.PI) * 24; // Morning commuter rush: ~80% at 07:45
+    if (hour <= 15.0) return 52 + Math.sin((hour - 9.0) / 6.0 * Math.PI) * 10; // Sustained shopping/transfer volume: ~52-62%
+    if (hour <= 19.0) return 60 + Math.sin((hour - 15.0) / 4.0 * Math.PI) * 28; // Massive evening rush / nightlife: ~88% at 17:30-18:00
+    if (hour <= 21.0) return 58 - (hour - 19.0) / 2.0 * 30; // 58% -> 28%
+    return Math.max(10, 28 - (hour - 21.0) * 9); // Night taper: 28% -> 10%
+  }
+
+  // 3. Residential / Terminus Archetype (Antipolo, Santolan, Marikina-Pasig, Gilmore, Betty Go-Belmonte)
+  if (hour <= 6.0) return 22 + (hour - 5.0) * 24; // 22% -> 46%
+  if (hour <= 8.5) return 46 + Math.sin((hour - 6.0) / 2.5 * Math.PI) * 30; // Heavy morning outbound boarding: ~76% at 07:15
+  if (hour <= 15.5) return 28 + Math.sin((hour - 8.5) / 7.0 * Math.PI) * 8; // Quiet daytime lull: ~28-36%
+  if (hour <= 19.0) return 36 + Math.sin((hour - 15.5) / 3.5 * Math.PI) * 24; // Evening return inbound: ~60% at 17:45
+  if (hour <= 21.0) return 40 - (hour - 19.0) / 2.0 * 24; // 40% -> 16%
+  return Math.max(6, 16 - (hour - 21.0) * 5); // Night taper: 16% -> 6%
+}
+
+  /* Dynamic Diurnal Forecast Curve with Duration-Aware Gaussian Dispersion */
+  const dynamicForecastData = useMemo(() => {
+    const rawStartParts = (simulation.startTime || '15:00').split(':');
+    const startHour = parseFloat(rawStartParts[0] || '15') + (parseFloat(rawStartParts[1] || '0') / 60);
+    const durHours = Math.max(1, parseFloat((simulation.duration || '2').split(' ')[0]) || 2);
+    const endEventHour = startHour + durHours;
+    const stationSeed = cleanStationName.charCodeAt(0) + cleanStationName.charCodeAt(cleanStationName.length - 1);
+
+    // Dynamic Time Inspection Window (Always centered around event, within 05:00 to 22:00)
+    let hours: number[] = [];
+    if (durHours >= 8) {
+      // For all-day or extended events (8h, 24h), show full operating day 05:00 to 22:00
+      for (let h = 5.0; h <= 22.0; h += 0.5) {
+        hours.push(h);
+      }
     } else {
-      const minH = Math.max(5.0, startHour - 2);
-      hours = [
-        minH, minH + 0.5, minH + 1.0, minH + 1.5,
-        minH + 2.0, minH + 2.5, minH + 3.0, minH + 3.5, minH + 4.0
-      ];
+      const minH = Math.max(5.0, Math.floor((startHour - 2.0) * 2) / 2);
+      const maxH = Math.min(22.0, Math.ceil((endEventHour + 2.0) * 2) / 2);
+      for (let h = minH; h <= maxH; h += 0.5) {
+        hours.push(h);
+      }
+      if (hours.length < 8) {
+        hours = [];
+        const extendedMin = Math.max(5.0, minH - 1.5);
+        const extendedMax = Math.min(22.0, maxH + 1.5);
+        for (let h = extendedMin; h <= extendedMax; h += 0.5) {
+          hours.push(h);
+        }
+      }
     }
+
+    const baselineAtStart = getStationDiurnalBaseline(cleanStationName, startHour);
 
     return hours.map(h => {
       const hh = (Math.floor(h) + 24) % 24;
       const mm = (h % 1) === 0 ? '00' : '30';
       const timeLabel = `${String(hh).padStart(2, '0')}:${mm}`;
       const isClosed = h < 5.0 || h > 22.0;
-      const diff = Math.abs(h - startHour);
+      
+      if (isClosed) {
+        return { time: timeLabel, capacity: 0, paxVolume: 0, isClosed: true, isPeak: false };
+      }
+
+      const baselineAtH = getStationDiurnalBaseline(cleanStationName, h);
+
+      // Duration-aware envelope E(h): Plateau across [startHour, endEventHour] with smooth Gaussian decay
+      let envelope = 0;
+      if (h >= startHour && h <= endEventHour) {
+        envelope = 1.0;
+      } else if (h < startHour) {
+        const dist = startHour - h;
+        envelope = Math.exp(-Math.pow(dist / 0.75, 2));
+      } else {
+        const dist = h - endEventHour;
+        envelope = Math.exp(-Math.pow(dist / 1.25, 2));
+      }
+
+      // Micro subtle variation for organic wave realism
+      const subtleWobble = (((Math.sin(h * 3.7 + stationSeed) + 1) / 2) * 2) - 1;
 
       let capacity: number;
-      if (isClosed) {
-        capacity = 0;
-      } else if (diff === 0) {
-        capacity = peakNum;
+      if (peakNum >= baselineAtStart) {
+        // Surge event (Concert, Weather, Holiday): Scale above diurnal baseline
+        const surgeDelta = peakNum - baselineAtStart;
+        capacity = Math.max(5, Math.min(100, Math.round(baselineAtH + surgeDelta * envelope + subtleWobble)));
       } else {
-        const falloffRate = Math.max(8, 28 - durHours * 3);
-        const randomVar = ((h * 7 + stationSeed) % 5) - 2;
-        capacity = Math.max(baselineBase, Math.round(peakNum - (diff * falloffRate) + randomVar));
+        // Dampener / Suspension event (Class suspension, Strike): Proportionally compress diurnal baseline
+        const dampenerRatio = Math.max(0.1, peakNum / Math.max(1, baselineAtStart));
+        const activeSuppression = 1.0 - (1.0 - dampenerRatio) * envelope;
+        capacity = Math.max(5, Math.min(100, Math.round(baselineAtH * activeSuppression + subtleWobble)));
       }
 
       const paxVolume = Math.round((capacity / 100) * thresholdPax);
-      return { time: timeLabel, capacity, paxVolume, isClosed, isPeak: h === startHour };
+      const isPeak = Math.abs(h - startHour) < 0.25;
+
+      return {
+        time: timeLabel,
+        capacity,
+        paxVolume,
+        isClosed: false,
+        isPeak
+      };
     });
   }, [peakNum, simulation.startTime, simulation.duration, cleanStationName, thresholdPax]);
 

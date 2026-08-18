@@ -7,4 +7,6 @@ dist
 .env.local
 command_center_integration.md
 *.tsbuildinfo
+AGENTS.md
+CLAUDE.md
 
