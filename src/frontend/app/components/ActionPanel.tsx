@@ -98,6 +98,7 @@ export function ActionPanel({ refreshSignal }: { refreshSignal?: number } = {}) 
   const [protocolExecStatus, setProtocolExecStatus] = useState<Record<string, ExecutionStatus>>({});
   const [archivedProtocols, setArchivedProtocols] = useState<Set<string>>(new Set());
   const [taskCompletionMap, setTaskCompletionMap] = useState<Record<string, boolean>>({});
+  const [isRefreshing, setIsRefreshing] = useState(false);
 
   const fetchStatusData = useCallback(async () => {
     const { data: statusData } = await supabase.schema('Analytics').from('protocol_task_status').select('*');
@@ -210,6 +211,12 @@ export function ActionPanel({ refreshSignal }: { refreshSignal?: number } = {}) 
     fetchStatusData();
   }, [fetchProtocols, fetchStatusData]);
 
+  const handleManualRefresh = async () => {
+    setIsRefreshing(true);
+    await Promise.allSettled([fetchProtocols(), fetchStatusData()]);
+    setTimeout(() => setIsRefreshing(false), 500);
+  };
+
   // Sync with Node Map refresh signal whenever topological route map updates
   useEffect(() => {
     if (refreshSignal && refreshSignal > 0) {
@@ -270,6 +277,15 @@ export function ActionPanel({ refreshSignal }: { refreshSignal?: number } = {}) 
             <ShieldAlert className="w-5 h-5" />
             Recommended Actions
           </h2>
+          <button
+            onClick={handleManualRefresh}
+            disabled={isRefreshing}
+            title="Refresh recommended actions and protocols"
+            className="flex items-center gap-1.5 bg-slate-50 hover:bg-purple-50 text-slate-600 hover:text-[#4B0082] px-2 py-1 rounded text-[11px] font-semibold transition-all cursor-pointer border border-slate-200 shadow-sm active:scale-95 disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3 h-3 ${isRefreshing ? 'animate-spin text-[#4B0082]' : ''}`} />
+            <span>{isRefreshing ? 'Syncing...' : 'Refresh'}</span>
+          </button>
         </div>
         <p className="text-[11px] text-gray-500 font-medium">
           Automated protocol suggestions prioritized by station capacity, passenger surge levels, and real-time urban triggers.

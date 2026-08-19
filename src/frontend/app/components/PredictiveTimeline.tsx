@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import {
   XAxis, YAxis, CartesianGrid, Tooltip, Legend,
   ResponsiveContainer, Area, AreaChart, ReferenceLine,
@@ -306,17 +306,17 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
   const [timeFilter, setTimeFilter] = useState<string>('ALL');
   const [startHour, setStartHour] = useState<string>('05:00');
   const [endHour, setEndHour] = useState<string>('22:00');
+  const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
 
   // Cache raw database rows per horizon for 0ms instantaneous station & granularity filtering
   const rawDbRowsRef = useRef<Record<number, any[]>>({});
   const dayHourlyDataRef = useRef<Record<number, any[]>>({});
   const monthDailyDataRef = useRef<Record<number, any[]>>({});
 
-  useEffect(() => {
-    const fetchDbEvents = async () => {
-      try {
-        const [knownRes, liveFeedRes, incidentsRes] = await Promise.all([
-          supabase.schema('Analytics').from('predictive_known_events').select('*'),
+  const fetchDbEvents = useCallback(async () => {
+    try {
+      const [knownRes, liveFeedRes, incidentsRes] = await Promise.all([
+        supabase.schema('Analytics').from('predictive_known_events').select('*'),
           supabase.schema('Analytics').from('descriptive_live_event_feed').select('*').order('time', { ascending: false }).limit(50),
           supabase.schema('gcs').from('incidents').select('*').order('created_at', { ascending: false }).limit(50)
         ]);
@@ -338,18 +338,7 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
           const t = name.trim().toLowerCase();
           return (
             t === 'class suspension / holiday' ||
-            t === 'class suspension' ||
-            t === 'school break' ||
-            t === 'holiday' ||
-            t === 'advisory' ||
-            t === 'major arena event' ||
-            t === 'university exam week' ||
-            t === 'transport strike' ||
-            t === 'weather advisory' ||
             t === 'regular class day' ||
-            t === 'rain advisory' ||
-            t === 'academic & lgu advisory notice' ||
-            t === 'academic & lgu advisory' ||
             t === 'advisory notice' ||
             t === 'event notice' ||
             t.includes('advisory notice') ||
@@ -476,10 +465,11 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
       } catch (err) {
         console.error('Error fetching database events in PredictiveTimeline:', err);
       }
-    };
+    }, []);
 
+  useEffect(() => {
     fetchDbEvents();
-  }, []);
+  }, [fetchDbEvents]);
 
   // Compute dense active dataset applying station and time window filter
   const computeActiveDataset = (
@@ -765,72 +755,97 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
     setActiveData(processed);
   }, [selectedStation, timeFilter, startHour, endHour, sliderIndex]);
 
-  // One-time Consolidated Boot Pre-loader & Standing Multi-Schema Realtime Listener
-  useEffect(() => {
-    setZoomFactor(3.5);
+  const fetchAllForecastData = useCallback(async () => {
+    try {
+      // Stage 1: Load Macro Horizons (24h, 1w, 1y, and threshold baselines)
+      const [h24Settled, h1wSettled, h1ySettled, hourlySettled] = await Promise.allSettled([
+        supabase.schema('Analytics').from('predictive_passenger_volume_forecast_24h').select('*').limit(5000),
+        supabase.schema('Analytics').from('predictive_passenger_volume_forecast_1w').select('*').limit(5000),
+        supabase.schema('Analytics').from('predictive_passenger_volume_forecast_1y').select('*').limit(5000),
+        supabase.schema('Analytics').from('hourly_threshold_baselines').select('*').eq('flow_type', 'entry').limit(5000),
+      ]);
 
-    const fetchAllForecastData = async () => {
-      try {
-        const dailyPromises = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(mNum =>
-          supabase.schema('Analytics').from('predictive_passenger_volume_forecast_daily')
-            .select('*')
-            .eq('month', mNum)
-            .limit(1000)
-        );
+      if (h24Settled.status === 'fulfilled' && h24Settled.value.data && h24Settled.value.data.length > 0) {
+        rawDbRowsRef.current[0] = h24Settled.value.data;
+      }
+      if (h1wSettled.status === 'fulfilled' && h1wSettled.value.data && h1wSettled.value.data.length > 0) {
+        rawDbRowsRef.current[1] = h1wSettled.value.data;
+      }
+      if (h1ySettled.status === 'fulfilled' && h1ySettled.value.data && h1ySettled.value.data.length > 0) {
+        const h1yData = h1ySettled.value.data;
+        rawDbRowsRef.current[2] = h1yData.filter((r: any) => [1, 2, 3].includes(Number(r.month_num)));
+        rawDbRowsRef.current[3] = h1yData.filter((r: any) => [4, 5, 6].includes(Number(r.month_num)));
+        rawDbRowsRef.current[4] = h1yData.filter((r: any) => [7, 8, 9].includes(Number(r.month_num)));
+        rawDbRowsRef.current[5] = h1yData.filter((r: any) => [10, 11, 12].includes(Number(r.month_num)));
+        rawDbRowsRef.current[6] = h1yData;
+      }
 
-        const [h24Res, h1wRes, h1yRes, hourlyRes, ...dailyResults] = await Promise.all([
-          supabase.schema('Analytics').from('predictive_passenger_volume_forecast_24h').select('*').limit(5000),
-          supabase.schema('Analytics').from('predictive_passenger_volume_forecast_1w').select('*').limit(5000),
-          supabase.schema('Analytics').from('predictive_passenger_volume_forecast_1y').select('*').limit(5000),
-          supabase.schema('Analytics').from('hourly_threshold_baselines').select('*').eq('flow_type', 'entry').limit(5000),
-          ...dailyPromises
-        ]);
-
-        if (h24Res.data && h24Res.data.length > 0) rawDbRowsRef.current[0] = h24Res.data;
-        if (h1wRes.data && h1wRes.data.length > 0) rawDbRowsRef.current[1] = h1wRes.data;
-        if (h1yRes.data && h1yRes.data.length > 0) {
-          rawDbRowsRef.current[2] = h1yRes.data.filter((r: any) => [1, 2, 3].includes(Number(r.month_num)));
-          rawDbRowsRef.current[3] = h1yRes.data.filter((r: any) => [4, 5, 6].includes(Number(r.month_num)));
-          rawDbRowsRef.current[4] = h1yRes.data.filter((r: any) => [7, 8, 9].includes(Number(r.month_num)));
-          rawDbRowsRef.current[5] = h1yRes.data.filter((r: any) => [10, 11, 12].includes(Number(r.month_num)));
-          rawDbRowsRef.current[6] = h1yRes.data;
-        }
-
-        if (hourlyRes.data && hourlyRes.data.length > 0) {
-          const dMap: Record<number, any[]> = {};
-          hourlyRes.data.forEach((r: any) => {
-            const dow = r.day_of_week;
-            if (!dMap[dow]) dMap[dow] = [];
-            dMap[dow].push(r);
-          });
-          dayHourlyDataRef.current = dMap;
-        }
-
-        const mMap: Record<number, any[]> = {};
-        dailyResults.forEach((res, idx) => {
-          const mNum = idx + 1;
-          if (res.data && res.data.length > 0) {
-            mMap[mNum] = res.data;
-          }
+      if (hourlySettled.status === 'fulfilled' && hourlySettled.value.data && hourlySettled.value.data.length > 0) {
+        const dMap: Record<number, any[]> = {};
+        hourlySettled.value.data.forEach((r: any) => {
+          const dow = r.day_of_week;
+          if (!dMap[dow]) dMap[dow] = [];
+          dMap[dow].push(r);
         });
-        monthDailyDataRef.current = mMap;
+        dayHourlyDataRef.current = dMap;
+      }
 
-        // Immediately compute from preloaded in-memory store
-        const currentData = rawDbRowsRef.current[sliderIndex] || CHART_DATASETS[sliderIndex];
-        const processed = computeActiveDataset(
-          currentData,
+      // Immediately compute & paint macro horizon data without waiting for daily breakdown
+      const currentData = rawDbRowsRef.current[sliderIndex] || CHART_DATASETS[sliderIndex];
+      const processed = computeActiveDataset(
+        currentData,
+        sliderIndex,
+        selectedStation,
+        timeFilter,
+        startHour,
+        endHour
+      );
+      setActiveData(processed);
+
+      // Stage 2: Load Monthly Daily Breakdowns in parallel (Months 1..12)
+      const dailyPromises = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(mNum =>
+        supabase.schema('Analytics').from('predictive_passenger_volume_forecast_daily')
+          .select('*')
+          .eq('month', mNum)
+          .limit(1000)
+      );
+
+      const dailyResults = await Promise.allSettled(dailyPromises);
+      const mMap: Record<number, any[]> = {};
+      dailyResults.forEach((res, idx) => {
+        const mNum = idx + 1;
+        if (res.status === 'fulfilled' && res.value.data && res.value.data.length > 0) {
+          mMap[mNum] = res.value.data;
+        }
+      });
+      monthDailyDataRef.current = mMap;
+
+      // If user is currently looking at a daily breakdown filter, refresh active data
+      if (timeFilter.startsWith('MONTH_') || timeFilter.startsWith('DRILL_')) {
+        const updated = computeActiveDataset(
+          rawDbRowsRef.current[sliderIndex] || CHART_DATASETS[sliderIndex],
           sliderIndex,
           selectedStation,
           timeFilter,
           startHour,
           endHour
         );
-        setActiveData(processed);
-      } catch (err) {
-        console.error('Error preloading forecast dataset:', err);
+        setActiveData(updated);
       }
-    };
+    } catch (err) {
+      console.error('Error preloading forecast dataset:', err);
+    }
+  }, [sliderIndex, selectedStation, timeFilter, startHour, endHour]);
 
+  const handleManualRefresh = async () => {
+    setIsRefreshing(true);
+    await Promise.allSettled([fetchAllForecastData(), fetchDbEvents()]);
+    setTimeout(() => setIsRefreshing(false), 500);
+  };
+
+  // One-time Consolidated Boot Pre-loader & Standing Multi-Schema Realtime Listener
+  useEffect(() => {
+    setZoomFactor(3.5);
     fetchAllForecastData();
 
     // Standing Realtime listener across Analytics, external, and gcs schemas with debounced silent refresh
@@ -853,7 +868,7 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
       if (debounceTimer) clearTimeout(debounceTimer);
       supabase.removeChannel(realtimeChannel);
     };
-  }, []);
+  }, [fetchAllForecastData]);
 
   const activeTicks    = activeData.filter(d => d.tickLabel).map(d => d.time);
   const [yMin, yMax]   = Y_DOMAINS[sliderIndex];
@@ -1010,32 +1025,40 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
           </div>
         )}
 
-        {(selectedStation !== 'ALL' || (sliderIndex === 0 && (startHour !== '05:00' || endHour !== '22:00')) || (sliderIndex > 0 && timeFilter !== 'ALL')) && (
-          <div className="flex items-center gap-1.5 ml-auto">
-            {selectedStation !== 'ALL' && (
-              <span className="flex items-center gap-1 bg-[#4B0082]/10 text-[#4B0082] px-1.5 py-0.5 rounded text-[10px] font-semibold">
-                {LRT2_STATIONS.find(s => s.id === selectedStation)?.name}
-                <button onClick={() => setSelectedStation('ALL')} className="hover:text-red-600 font-black cursor-pointer">×</button>
-              </span>
-            )}
-            {sliderIndex === 0 && (startHour !== '05:00' || endHour !== '22:00') && (
-              <span className="flex items-center gap-1 bg-amber-50 border border-amber-200 text-amber-800 px-1.5 py-0.5 rounded text-[10px] font-semibold">
-                {startHour}–{endHour}
-                <button onClick={() => { setStartHour('05:00'); setEndHour('22:00'); }} className="hover:text-red-600 font-black cursor-pointer">×</button>
-              </span>
-            )}
-            {sliderIndex > 0 && timeFilter !== 'ALL' && (
-              <span className="flex items-center gap-1 bg-amber-50 border border-amber-200 text-amber-800 px-1.5 py-0.5 rounded text-[10px] font-semibold">
-                {getGranularityOptions(sliderIndex).find(o => o.id === timeFilter)?.label}
-                <button onClick={() => setTimeFilter('ALL')} className="hover:text-red-600 font-black cursor-pointer">×</button>
-              </span>
-            )}
-            <button onClick={() => { setSelectedStation('ALL'); setTimeFilter('ALL'); setStartHour('05:00'); setEndHour('22:00'); }}
-              className="flex items-center gap-1 text-[10px] font-semibold text-slate-400 hover:text-[#4B0082] cursor-pointer transition-colors">
-              <RotateCcw className="w-2.5 h-2.5" /> Reset
-            </button>
-          </div>
-        )}
+        <div className="flex items-center gap-2 ml-auto">
+          {(selectedStation !== 'ALL' || (sliderIndex === 0 && (startHour !== '05:00' || endHour !== '22:00')) || (sliderIndex > 0 && timeFilter !== 'ALL')) && (
+            <div className="flex items-center gap-1.5">
+              {selectedStation !== 'ALL' && (
+                <span className="flex items-center gap-1 bg-[#4B0082]/10 text-[#4B0082] px-1.5 py-0.5 rounded text-[10px] font-semibold">
+                  {LRT2_STATIONS.find(s => s.id === selectedStation)?.name}
+                  <button onClick={() => setSelectedStation('ALL')} className="hover:text-red-600 font-black cursor-pointer">×</button>
+                </span>
+              )}
+              {sliderIndex === 0 && (startHour !== '05:00' || endHour !== '22:00') && (
+                <span className="flex items-center gap-1 bg-amber-50 border border-amber-200 text-amber-800 px-1.5 py-0.5 rounded text-[10px] font-semibold">
+                  {startHour}–{endHour}
+                  <button onClick={() => { setStartHour('05:00'); setEndHour('22:00'); }} className="hover:text-red-600 font-black cursor-pointer">×</button>
+                </span>
+              )}
+              {sliderIndex > 0 && timeFilter !== 'ALL' && (
+                <span className="flex items-center gap-1 bg-amber-50 border border-amber-200 text-amber-800 px-1.5 py-0.5 rounded text-[10px] font-semibold">
+                  {getGranularityOptions(sliderIndex).find(o => o.id === timeFilter)?.label}
+                  <button onClick={() => setTimeFilter('ALL')} className="hover:text-red-600 font-black cursor-pointer">×</button>
+                </span>
+              )}
+            </div>
+          )}
+
+          <button
+            onClick={handleManualRefresh}
+            disabled={isRefreshing}
+            title="Refresh forecast and events data"
+            className="flex items-center gap-1.5 bg-slate-50 hover:bg-purple-50 text-slate-600 hover:text-[#4B0082] px-2 py-1 rounded text-[11px] font-semibold transition-all cursor-pointer border border-slate-200 shadow-sm active:scale-95 disabled:opacity-50"
+          >
+            <RotateCcw className={`w-3 h-3 ${isRefreshing ? 'animate-spin text-[#4B0082]' : ''}`} />
+            <span>{isRefreshing ? 'Syncing...' : 'Refresh'}</span>
+          </button>
+        </div>
       </div>
 
       {/* ── Chart area ── */}

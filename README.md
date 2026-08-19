@@ -159,7 +159,9 @@ The dashboard interacts with the following database views and tables:
 | `"Analytics"` | `predictive_passenger_volume_forecast_24h` | `VIEW` | Rolling 24-hour predictive passenger flow |
 | `"Analytics"` | `predictive_passenger_volume_forecast_1w` | `VIEW` | 7-day horizon daily volume projections |
 | `"Analytics"` | `predictive_passenger_volume_forecast_quarterly`| `VIEW`| Quarterly seasonal volume distributions |
-| `"Analytics"` | `predictive_passenger_volume_forecast_1y` | `VIEW` | 1-year macro forecasting trend |
+| `"Analytics"` | `predictive_passenger_volume_forecast_1y` | `TABLE` | 1-year macro forecasting trend (High-speed indexed store) |
+| `"Analytics"` | `predictive_passenger_volume_forecast_daily` | `VIEW` | High-resolution monthly daily volume breakdown |
+| `"Analytics"` | `hourly_threshold_baselines` | `TABLE` | Hourly operational baselines, warning, and critical thresholds |
 | `"Analytics"` | `predictive_known_events` | `VIEW` | Verified national holidays and metro-wide disruptions |
 | `"Analytics"` | `simulation_history` | `TABLE`| Persistent log of operator what-if simulation runs |
 | `"gcs"` | `incidents` | `TABLE`| Live mobile incident reports dispatched by station staff |
