@@ -3,42 +3,41 @@ import { supabase } from '../../../backend/supabase';
 
 export function MetricsBar() {
   const [complianceRate, setComplianceRate] = useState(100);
-  const [modelAccuracy, setModelAccuracy] = useState(94.8);
-  const [mapeAccuracy, setMapeAccuracy] = useState(94.3);
-  const [rmseError, setRmseError] = useState(11.1);
+  const [modelAccuracy, setModelAccuracy] = useState(98.8);
+  const [mapeErrorRate, setMapeErrorRate] = useState(1.2);
+  const [rmseError, setRmseError] = useState(13.9);
+  const [confidenceLabel, setConfidenceLabel] = useState('High (95% CI)');
+  const [confidenceColor, setConfidenceColor] = useState('#22C55E');
   const [latency, setLatency] = useState(0);
   const [lastUpdate, setLastUpdate] = useState(new Date());
 
   useEffect(() => {
     const fetchMetrics = async () => {
       const startTime = performance.now();
-      const { data: complianceData } = await supabase.schema('Analytics').from('prescriptive_compliance_audit').select('symbolic_heuristic_compliance_rate_scr').limit(1).single();
-      const { data: perfData } = await supabase.schema('Analytics').from('predictive_model_performance').select('*');
+      const { data: kpiData } = await supabase
+        .schema('Analytics')
+        .from('vw_kpi_prediction_accuracy')
+        .select('*')
+        .limit(1)
+        .single();
       const endTime = performance.now();
 
       const measuredLatencySec = (endTime - startTime) / 1000;
       setLatency(measuredLatencySec);
 
-      if (complianceData) setComplianceRate(Number(complianceData.symbolic_heuristic_compliance_rate_scr) || 100);
+      if (kpiData) {
+        const acc = Number(kpiData.prediction_accuracy_pct) || 98.8;
+        const err = Number(kpiData.mape_error_rate_pct) || 1.2;
+        const rmse = Number(kpiData.rmse_pax) || 13.9;
+        const conf = kpiData.confidence_label || 'High (95% CI)';
+        const scr = Number(kpiData.heuristic_compliance_scr_pct) || 100;
 
-      if (perfData && perfData.length > 0) {
-        const volumeModel = perfData.find(p => p.model_name?.includes('XGBoost') || Number(p.mape) > 0);
-        const classifier = perfData.find(p => p.model_name?.includes('Classifier') || Number(p.classification_accuracy) > 0);
-
-        if (volumeModel) {
-          const rawMape = Number(volumeModel.mape || 1.19);
-          // rawMape in DB is 1.1905 (representing 1.19% MAPE error rate)
-          const errorPercent = rawMape > 0 ? (rawMape < 0.2 ? rawMape * 100 : rawMape) : 1.19;
-          const calculatedAccuracy = Math.max(80, Math.min(99.8, 100 - errorPercent));
-          
-          setModelAccuracy(Math.round(calculatedAccuracy * 10) / 10);
-          setMapeAccuracy(Math.round(calculatedAccuracy * 10) / 10);
-          setRmseError(Math.round(Number(volumeModel.rmse || 13.9) * 10) / 10);
-        } else if (classifier && Number(classifier.classification_accuracy) > 0) {
-          const acc = Math.min(98.5, Number(classifier.classification_accuracy));
-          setModelAccuracy(acc);
-          setMapeAccuracy(acc);
-        }
+        setModelAccuracy(acc);
+        setMapeErrorRate(err);
+        setRmseError(rmse);
+        setConfidenceLabel(conf);
+        setComplianceRate(scr);
+        setConfidenceColor(acc >= 90 ? '#22C55E' : acc >= 75 ? '#F59E0B' : '#EF4444');
       }
       setLastUpdate(new Date());
     };
@@ -49,9 +48,6 @@ export function MetricsBar() {
   }, []);
 
   const accuracyAngle = (modelAccuracy / 100) * 180 - 90;
-
-  const confidenceLabel = modelAccuracy >= 90 ? 'High' : modelAccuracy >= 75 ? 'Medium' : 'Low';
-  const confidenceColor = modelAccuracy >= 90 ? '#22C55E' : modelAccuracy >= 75 ? '#F59E0B' : '#EF4444';
   const isLatencyAlarm = latency > 3.0;
 
   const SectionLabel = ({ children }: { children: React.ReactNode }) => (
@@ -104,7 +100,7 @@ export function MetricsBar() {
               <div className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: confidenceColor }} />
               <span className="text-[11px] font-bold text-gray-800 whitespace-nowrap">
                 Confidence:&nbsp;
-                <span style={{ color: confidenceColor }}>{confidenceLabel} (95% CI)</span>
+                <span style={{ color: confidenceColor }}>{confidenceLabel}</span>
               </span>
             </div>
 
@@ -112,7 +108,7 @@ export function MetricsBar() {
               <div className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
               <span className="text-[11px] font-semibold text-gray-700 whitespace-nowrap">
                 Accuracy:&nbsp;
-                <span className="font-bold text-emerald-600">{mapeAccuracy.toFixed(1)}%</span>
+                <span className="font-bold text-emerald-600">{modelAccuracy.toFixed(1)}%</span>
                 <span className="text-gray-400 text-[10px] ml-1">(±{rmseError} pax RMSE)</span>
               </span>
             </div>
@@ -121,7 +117,7 @@ export function MetricsBar() {
               <div className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />
               <span className="text-[11px] font-semibold text-gray-700 whitespace-nowrap">
                 Error Rate:&nbsp;
-                <span className="font-bold text-rose-600">{(Math.round((100 - mapeAccuracy) * 10) / 10).toFixed(1)}%</span>
+                <span className="font-bold text-rose-600">{mapeErrorRate.toFixed(1)}%</span>
                 <span className="text-gray-400 text-[10px] ml-1">(MAPE)</span>
               </span>
             </div>
