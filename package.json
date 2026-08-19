@@ -15,13 +15,16 @@
   "build": {
     "appId": "com.group11.dashboard",
     "productName": "Command Center Decision Support Dashboard",
+    "asar": false,
+    "npmRebuild": false,
     "directories": {
       "output": "dist"
     },
     "files": [
       "out/**/*",
       "electron/**/*",
-      "package.json"
+      "package.json",
+      "!node_modules/**/*"
     ],
     "win": {
       "target": "nsis"

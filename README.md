@@ -106,6 +106,14 @@ Create a `.env.local` file in the root directory:
 NEXT_PUBLIC_SUPABASE_URL=https://<your-supabase-project-id>.supabase.co
 NEXT_PUBLIC_SUPABASE_ANON_KEY=<your-supabase-anon-key>
 
+# Forgot Password / SMTP Configuration
+SUPABASE_SERVICE_ROLE_KEY=<your-service-role-key>
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_USER=<your-email>
+SMTP_PASS=<your-app-password>
+SMTP_FROM="Sender Name <sender@example.com>"
+
 # Optional Desktop / Telemetry Config
 NEXT_PUBLIC_APP_ENV=production
 NEXT_PUBLIC_DASHBOARD_PORT=3002
@@ -132,9 +140,11 @@ npm run dev:next
 
 ### Desktop Packaging (Standalone Executable)
 ```bash
-# Build production bundle and package desktop executable
-npm run build
-npm run package:win
+# 1. Build the production static export
+npx next build
+
+# 2. Package into a Windows .exe installer
+npx electron-builder --win nsis
 ```
 
 ---
