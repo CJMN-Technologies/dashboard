@@ -9,6 +9,11 @@ const __dirname = path.dirname(__filename);
 
 let server = null;
 
+app.name = 'Command Center Decision Support Dashboard';
+const userDataPath = path.join(app.getPath('appData'), 'command-center');
+app.setPath('userData', userDataPath);
+app.setAppUserModelId('com.group11.dashboard');
+
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -64,6 +69,7 @@ function startStaticServer(outDir) {
 async function createWindow() {
   const mainWindow = new BrowserWindow({
     title: 'Command Center Decision Support Dashboard',
+    icon: path.join(__dirname, '../src/frontend/imports/cc-logo.png'),
     width: 1280,
     height: 800,
     minWidth: 960,

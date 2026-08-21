@@ -46,13 +46,10 @@ export function LoginPage({ onLogin }: LoginPageProps) {
     setForgotLoading(true);
 
     try {
-      const res = await fetch('/api/forgot-password', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: forgotEmail })
+      const { data, error } = await supabase.functions.invoke('send-email', {
+        body: { type: 'forgot-password', email: forgotEmail }
       });
-      const data = await res.json();
-      if (!res.ok) {
+      if (error || (data && data.error)) {
         setForgotError(data.error || 'Failed to reset password');
       } else {
         setForgotSuccess('Temporary password sent to your email.');

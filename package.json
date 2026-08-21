@@ -1,5 +1,5 @@
 {
-  "name": "@figma/my-make-file",
+  "name": "command-center-dashboard",
   "private": true,
   "version": "0.0.1",
   "type": "module",
@@ -10,7 +10,7 @@
     "dev": "concurrently -k \"npm run dev:next\" \"npm run dev:electron\"",
     "build:next": "next build",
     "build:electron": "electron-builder",
-    "build": "pnpm run build:next && pnpm run build:electron"
+    "build": "npm run build:next && npm run build:electron"
   },
   "build": {
     "appId": "com.group11.dashboard",
@@ -27,7 +27,8 @@
       "!node_modules/**/*"
     ],
     "win": {
-      "target": "nsis"
+      "target": "nsis",
+      "icon": "src/frontend/imports/cc-logo.png"
     }
   },
   "dependencies": {
