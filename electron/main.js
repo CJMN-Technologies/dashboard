@@ -58,7 +58,7 @@ function startStaticServer(outDir) {
       });
     });
 
-    server.listen(0, '127.0.0.1', () => {
+    server.listen(43002, '127.0.0.1', () => {
       const port = server.address().port;
       console.log(`[Static Server] Running on http://127.0.0.1:${port} serving ${outDir}`);
       resolve(port);
