@@ -780,12 +780,18 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
   // Stable preloader / background synchronization routine (Decoupled from UI filter re-renders)
   const fetchAllForecastData = useCallback(async () => {
     try {
-      // Stage 1: Load Macro Horizons (24h, 1w, 1y, and threshold baselines)
-      const [h24Settled, h1wSettled, h1ySettled, hourlySettled] = await Promise.allSettled([
+      // Stage 1: Load Macro Horizons (24h, 1w, 1y) and 7-day Hourly Baselines in parallel
+      const dowPromises = [1, 2, 3, 4, 5, 6, 7].map(dow =>
+        supabase.schema('Analytics').from('hourly_threshold_baselines')
+          .select('*')
+          .eq('day_of_week', dow)
+      );
+
+      const [h24Settled, h1wSettled, h1ySettled, ...dowSettledList] = await Promise.allSettled([
         supabase.schema('Analytics').from('predictive_passenger_volume_forecast_24h').select('*').limit(5000),
         supabase.schema('Analytics').from('predictive_passenger_volume_forecast_1w').select('*').limit(5000),
         supabase.schema('Analytics').from('predictive_passenger_volume_forecast_1y').select('*').limit(5000),
-        supabase.schema('Analytics').from('hourly_threshold_baselines').select('*').eq('flow_type', 'entry').limit(5000),
+        ...dowPromises
       ]);
 
       if (h24Settled.status === 'fulfilled' && h24Settled.value.data && h24Settled.value.data.length > 0) {
@@ -803,15 +809,15 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
         rawDbRowsRef.current[6] = h1yData;
       }
 
-      if (hourlySettled.status === 'fulfilled' && hourlySettled.value.data && hourlySettled.value.data.length > 0) {
-        const dMap: Record<number, any[]> = {};
-        hourlySettled.value.data.forEach((r: any) => {
-          const dow = r.day_of_week;
-          if (!dMap[dow]) dMap[dow] = [];
-          dMap[dow].push(r);
-        });
-        dayHourlyDataRef.current = dMap;
-      }
+      // Populate dayHourlyDataRef for all 7 days without PostgREST 1000-row truncation
+      const dMap: Record<number, any[]> = {};
+      dowSettledList.forEach((settledRes, idx) => {
+        const dow = idx + 1;
+        if (settledRes.status === 'fulfilled' && settledRes.value.data && settledRes.value.data.length > 0) {
+          dMap[dow] = settledRes.value.data;
+        }
+      });
+      dayHourlyDataRef.current = dMap;
 
       // Read current filter state from ref to avoid stale closure race conditions
       const {
