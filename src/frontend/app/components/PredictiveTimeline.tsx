@@ -107,22 +107,22 @@ export const getGranularityOptions = (horizonIndex: number) => {
 
 /* ── Dynamic Reference Capacity Resolver ── */
 export const getDynamicRefCapacity = (horizon: number, stationId: string, filterVal: string = 'ALL') => {
-  const isDaily = horizon === 1 || filterVal.startsWith('MONTH_') || filterVal.startsWith('DRILL_');
   const isHourly = horizon === 0 || (horizon === 1 && filterVal.startsWith('DRILL_'));
+  const isDaily = (horizon === 1 && !filterVal.startsWith('DRILL_')) || filterVal.startsWith('MONTH_');
   const st = LRT2_STATIONS.find(s => s.id === stationId) || LRT2_STATIONS[0];
 
   if (isHourly) {
     return stationId === 'ALL'
-      ? { value: 4800, label: 'Hourly Capacity (4,800/hr)' }
+      ? { value: 24000, label: 'Hourly Capacity (24,000/hr)' }
       : { value: st.capacityHour, label: `${st.name} Platform Limit (${st.capacityHour.toLocaleString()}/hr)` };
   }
   if (isDaily) {
     return stationId === 'ALL'
-      ? { value: 250000, label: 'Daily Capacity (250,000)' }
+      ? { value: 250000, label: 'Daily Capacity (250,000/day)' }
       : { value: st.capacityDay, label: `${st.name} Daily Limit (${st.capacityDay.toLocaleString()}/day)` };
   }
   return stationId === 'ALL'
-    ? { value: 7200000, label: 'Monthly Capacity (7.2M)' }
+    ? { value: 7200000, label: 'Monthly Capacity (7.2M/mo)' }
     : { value: st.capacityMonth, label: `${st.name} Monthly Limit (${(st.capacityMonth / 1000000).toFixed(1)}M/mo)` };
 };
 
@@ -560,8 +560,11 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
           if (!acc[t]) acc[t] = { time: t, baseline: 0, predicted: 0 };
           const medVol = Number(curr.median_volume || curr.baseline || 0);
           acc[t].baseline += medVol;
-          // Use actual predicted if available (from joined view), else project as 105% of median
-          acc[t].predicted += Number(curr.predicted) || Math.round(medVol * 1.05);
+          // Use actual predicted if available, else project as 105% of median baseline
+          const predVal = (curr.predicted !== undefined && curr.predicted !== null && !isNaN(Number(curr.predicted)))
+            ? Number(curr.predicted)
+            : Math.round(medVol * 1.05);
+          acc[t].predicted += predVal;
           return acc;
         }, {});
 
@@ -1157,10 +1160,10 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
               ]}
             />
 
-            {REF_CAPACITIES[sliderIndex] && (
+            {refCap && (
               <ReferenceLine
-                key={`ref-cap-${sliderIndex}`}
-                y={REF_CAPACITIES[sliderIndex].value}
+                key={`ref-cap-${sliderIndex}-${selectedStation}-${timeFilter}`}
+                y={refCap.value}
                 stroke="#ef4444"
                 strokeDasharray="4 4"
                 strokeWidth={1.5}
@@ -1540,9 +1543,10 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
                     ]}
                   />
 
-                  {REF_CAPACITIES[sliderIndex] && (
+                  {refCap && (
                     <ReferenceLine
-                      y={REF_CAPACITIES[sliderIndex].value}
+                      key={`modal-ref-cap-${sliderIndex}-${selectedStation}-${timeFilter}`}
+                      y={refCap.value}
                       stroke="#ef4444"
                       strokeDasharray="4 4"
                       strokeWidth={1.5}
