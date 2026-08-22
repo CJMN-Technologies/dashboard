@@ -741,7 +741,26 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
 
   const [activeData, setActiveData] = useState<any[]>(() => cacheRef.current[0] || generateDenseData(CHART_DATASETS[0], 0));
 
-  // Instantaneous 0ms In-Memory Recomputation on any filter change
+  // Ref tracking latest UI filters to prevent stale closure race conditions during background sync
+  const activeFiltersRef = useRef({
+    sliderIndex,
+    selectedStation,
+    timeFilter,
+    startHour,
+    endHour,
+  });
+
+  useEffect(() => {
+    activeFiltersRef.current = {
+      sliderIndex,
+      selectedStation,
+      timeFilter,
+      startHour,
+      endHour,
+    };
+  }, [sliderIndex, selectedStation, timeFilter, startHour, endHour]);
+
+  // Instantaneous 0ms In-Memory Recomputation on any filter change (Zero Network Latency)
   useEffect(() => {
     const horizonData = rawDbRowsRef.current[sliderIndex] || CHART_DATASETS[sliderIndex];
     const processed = computeActiveDataset(
@@ -755,6 +774,7 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
     setActiveData(processed);
   }, [selectedStation, timeFilter, startHour, endHour, sliderIndex]);
 
+  // Stable preloader / background synchronization routine (Decoupled from UI filter re-renders)
   const fetchAllForecastData = useCallback(async () => {
     try {
       // Stage 1: Load Macro Horizons (24h, 1w, 1y, and threshold baselines)
@@ -790,15 +810,23 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
         dayHourlyDataRef.current = dMap;
       }
 
-      // Immediately compute & paint macro horizon data without waiting for daily breakdown
-      const currentData = rawDbRowsRef.current[sliderIndex] || CHART_DATASETS[sliderIndex];
+      // Read current filter state from ref to avoid stale closure race conditions
+      const {
+        sliderIndex: curHorizon,
+        selectedStation: curStation,
+        timeFilter: curFilter,
+        startHour: curStart,
+        endHour: curEnd,
+      } = activeFiltersRef.current;
+
+      const currentData = rawDbRowsRef.current[curHorizon] || CHART_DATASETS[curHorizon];
       const processed = computeActiveDataset(
         currentData,
-        sliderIndex,
-        selectedStation,
-        timeFilter,
-        startHour,
-        endHour
+        curHorizon,
+        curStation,
+        curFilter,
+        curStart,
+        curEnd
       );
       setActiveData(processed);
 
@@ -820,22 +848,23 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
       });
       monthDailyDataRef.current = mMap;
 
-      // If user is currently looking at a daily breakdown filter, refresh active data
-      if (timeFilter.startsWith('MONTH_') || timeFilter.startsWith('DRILL_')) {
+      // If user is currently viewing a daily breakdown filter, refresh with newly fetched daily rows
+      const latestFilters = activeFiltersRef.current;
+      if (latestFilters.timeFilter.startsWith('MONTH_') || latestFilters.timeFilter.startsWith('DRILL_')) {
         const updated = computeActiveDataset(
-          rawDbRowsRef.current[sliderIndex] || CHART_DATASETS[sliderIndex],
-          sliderIndex,
-          selectedStation,
-          timeFilter,
-          startHour,
-          endHour
+          rawDbRowsRef.current[latestFilters.sliderIndex] || CHART_DATASETS[latestFilters.sliderIndex],
+          latestFilters.sliderIndex,
+          latestFilters.selectedStation,
+          latestFilters.timeFilter,
+          latestFilters.startHour,
+          latestFilters.endHour
         );
         setActiveData(updated);
       }
     } catch (err) {
       console.error('Error preloading forecast dataset:', err);
     }
-  }, [sliderIndex, selectedStation, timeFilter, startHour, endHour]);
+  }, []);
 
   const handleManualRefresh = async () => {
     setIsRefreshing(true);
@@ -854,7 +883,8 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
       if (debounceTimer) clearTimeout(debounceTimer);
       debounceTimer = setTimeout(() => {
         fetchAllForecastData();
-      }, 300);
+        fetchDbEvents();
+      }, 500);
     };
 
     const realtimeChannel = supabase
@@ -868,7 +898,7 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
       if (debounceTimer) clearTimeout(debounceTimer);
       supabase.removeChannel(realtimeChannel);
     };
-  }, [fetchAllForecastData]);
+  }, [fetchAllForecastData, fetchDbEvents]);
 
   const activeTicks    = activeData.filter(d => d.tickLabel).map(d => d.time);
   const [yMin, yMax]   = Y_DOMAINS[sliderIndex];
