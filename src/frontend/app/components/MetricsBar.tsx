@@ -60,36 +60,56 @@ export function MetricsBar() {
     <div className="bg-white rounded-[8px] border border-[#F2F2F2] shadow-[0_8px_30px_rgba(0,0,0,0.06)] px-4 py-3 metrics-bar-container w-full overflow-hidden">
       <div className="flex flex-col lg:flex-row items-center justify-between gap-4 h-full w-full">
 
-        {/* ── Prediction Accuracy Gauge & KPI Stats (Compact Left Side) ── */}
-        <div className="flex items-center gap-3.5 pl-0.5 shrink-0">
-          <div className="relative flex flex-col items-center shrink-0">
-            <svg className="w-24 h-[3.8rem]" viewBox="0 0 100 68">
-              {/* BG arc — full 180° */}
-              <path d="M 10 50 A 40 40 0 0 1 90 50" fill="none" stroke="#e5e7eb" strokeWidth="9" strokeLinecap="round" />
-              {/* Red zone — 0 % → 50 % */}
-              <path d="M 10 50 A 40 40 0 0 1 50 10" fill="none" stroke="#EF4444" strokeWidth="9" strokeLinecap="round" />
-              {/* Amber zone — 50 % → 75 % */}
-              <path d="M 50 10 A 40 40 0 0 1 72 15" fill="none" stroke="#F59E0B" strokeWidth="9" strokeLinecap="round" />
-              {/* Green zone — 75 % → 100% */}
-              <path d="M 72 15 A 40 40 0 0 1 90 50" fill="none" stroke="#22C55E" strokeWidth="9" strokeLinecap="round" />
+        {/* ── Prediction Accuracy Gauge & KPI Stats (Premium Redesign) ── */}
+        <div className="flex items-center gap-6 pl-2 shrink-0">
+          
+          {/* Beautiful Gauge */}
+          <div className="relative flex flex-col items-center shrink-0 min-w-[140px]">
+            <div className="flex flex-col items-center w-24 mt-1">
+              <svg className="w-full drop-shadow-sm" viewBox="0 0 100 55" style={{ overflow: 'visible' }}>
+                {/* Background sleek track */}
+                <path d="M 5 50 A 45 45 0 0 1 95 50" fill="none" stroke="#F1F5F9" strokeWidth="8" strokeLinecap="round" />
+                
+                {/* Color segments (using strokeDasharray to overlay smoothly) */}
+                <path d="M 5 50 A 45 45 0 0 1 95 50" fill="none" stroke="url(#gauge-gradient)" strokeWidth="8" strokeLinecap="round" />
+                
+                <defs>
+                  <linearGradient id="gauge-gradient" x1="0%" y1="0%" x2="100%" y2="0%">
+                    <stop offset="0%" stopColor="#EF4444" />
+                    <stop offset="40%" stopColor="#F59E0B" />
+                    <stop offset="100%" stopColor="#10B981" />
+                  </linearGradient>
+                  <filter id="glow">
+                    <feGaussianBlur stdDeviation="2" result="coloredBlur"/>
+                    <feMerge>
+                      <feMergeNode in="coloredBlur"/>
+                      <feMergeNode in="SourceGraphic"/>
+                    </feMerge>
+                  </filter>
+                </defs>
 
-              {/* ── Needle ── */}
-              <g transform={`rotate(${accuracyAngle}, 50, 50)`}>
-                <polygon
-                  points="50,16 47,52 53,52"
-                  fill="#374151"
-                />
-              </g>
+                {/* ── Sleek Needle ── */}
+                <g transform={`rotate(${accuracyAngle}, 50, 50)`} style={{ transition: 'transform 1s cubic-bezier(0.4, 0, 0.2, 1)' }}>
+                  <path d="M 48 50 L 50 12 L 52 50 Z" fill="#1E293B" />
+                  {/* Needle Highlight */}
+                  <path d="M 50 12 L 52 50 L 50 50 Z" fill="#334155" />
+                </g>
 
-              {/* Pivot circle */}
-              <circle cx="50" cy="50" r="5" fill="#374151" />
-
-              {/* % label */}
-              <text x="50" y="63" textAnchor="middle" fill="#111827" fontSize="13" fontWeight="800" fontFamily="Inter, sans-serif">
-                {Math.round(modelAccuracy)}%
-              </text>
-            </svg>
-            <p className="text-[10px] font-bold tracking-widest uppercase opacity-60 mt-0.5 text-center text-[#1d293d] whitespace-nowrap">
+                {/* Pivot Outer Ring */}
+                <circle cx="50" cy="50" r="7" fill="#ffffff" stroke="#e2e8f0" strokeWidth="2" />
+                {/* Pivot Inner Dot */}
+                <circle cx="50" cy="50" r="3" fill="#1E293B" />
+              </svg>
+              
+              {/* Percentage Text */}
+              <div className="mt-0 text-center">
+                <span className="text-[38px] font-bold text-slate-900 tracking-tighter" style={{ textShadow: '0 2px 4px rgba(255,255,255,0.8)', lineHeight: 1 }}>
+                  {Math.round(modelAccuracy)}<span className="text-[20px] font-bold text-slate-500 ml-0.5">%</span>
+                </span>
+              </div>
+            </div>
+            
+            <p className="text-[9px] font-bold tracking-[0.1em] uppercase text-slate-500 mt-3 whitespace-nowrap text-center">
               Prediction Accuracy
             </p>
           </div>
@@ -141,7 +161,7 @@ export function MetricsBar() {
         {/* ── Capacity Levels (Expansive Right Side) ── */}
         <div className="flex-1 px-2 py-1 flex flex-col items-start w-full min-w-0 justify-center">
           <SectionLabel>Capacity Levels</SectionLabel>
-          <div className="flex items-center gap-3 sm:gap-4 lg:gap-5 w-full mt-1 whitespace-nowrap">
+          <div className="flex flex-wrap items-center gap-3 sm:gap-4 lg:gap-5 w-full mt-1">
             {[
               { color: '#22C55E', label: 'Normal',         range: '<80%' },
               { color: '#F59E0B', label: 'Warning',        range: '≥80%' },

@@ -27,21 +27,17 @@ export default function App() {
     const originalError = console.error;
     
     console.warn = (...args: any[]) => {
-      if (
-        typeof args[0] === 'string' &&
-        args[0].includes('Encountered two children with the same key')
-      ) {
-        return;
+      if (typeof args[0] === 'string') {
+        if (args[0].includes('Encountered two children with the same key')) return;
+        if (args[0].includes('The width(0) and height(0) of chart should be greater than 0')) return;
       }
       originalWarn.apply(console, args);
     };
 
     console.error = (...args: any[]) => {
-      if (
-        typeof args[0] === 'string' &&
-        args[0].includes('Encountered two children with the same key')
-      ) {
-        return;
+      if (typeof args[0] === 'string') {
+        if (args[0].includes('Encountered two children with the same key')) return;
+        if (args[0].includes('The width(0) and height(0) of chart should be greater than 0')) return;
       }
       originalError.apply(console, args);
     };
