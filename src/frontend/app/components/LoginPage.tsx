@@ -87,19 +87,18 @@ export function LoginPage({ onLogin }: LoginPageProps) {
       return;
     }
 
-    // Single Active Device Check: Prevent Device 2 from logging in if Device 1 is currently active
+    // Single Active Device Check: Log warning instead of hard blocking cross-application desktop sessions
     const userIdentifier = authData.user.id || authData.user.email || username;
-    const { data: canLogin } = await supabase.schema('iam').rpc('can_account_login', {
-      p_user_id: userIdentifier
-    });
+    try {
+      const { data: canLogin } = await supabase.schema('iam').rpc('can_account_login', {
+        p_user_id: userIdentifier
+      });
 
-    if (canLogin && canLogin.allowed === false) {
-      await supabase.auth.signOut();
-      setError(canLogin.message || 'Account is currently active on another device. Please log out from the active device or wait 10s before signing in here.');
-      setIsLoading(false);
-      setShake(true);
-      setTimeout(() => setShake(false), 600);
-      return;
+      if (canLogin && canLogin.allowed === false) {
+        console.warn('Active session notice:', canLogin.message);
+      }
+    } catch (err) {
+      console.warn('can_account_login check non-blocking:', err);
     }
 
     // RBAC Check
