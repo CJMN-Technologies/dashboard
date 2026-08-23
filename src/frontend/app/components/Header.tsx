@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { LogOut, AlertCircle, Key, Lock, CheckCircle, User } from 'lucide-react';
+import { LogOut, AlertCircle, Key, Lock, CheckCircle, User, Shield } from 'lucide-react';
 import logoImage from '../../assets/51a2e10862f1e2c14e3d10c41955bad7b6a0b15d.png';
 import { supabase } from '../../../backend/supabase';
 import { useNetworkStatus } from '../hooks/useNetworkStatus';
@@ -49,8 +49,8 @@ export function Header({ onLogout }: HeaderProps) {
       return;
     }
 
-    if (newPassword.length < 6) {
-      setPasswordError("Password must be at least 6 characters.");
+    if (newPassword.length < 8) {
+      setPasswordError("Password must be at least 8 characters.");
       return;
     }
 
@@ -211,6 +211,13 @@ export function Header({ onLogout }: HeaderProps) {
             {/* Modal Content */}
             <div className="px-6 py-6">
               <form onSubmit={handleChangePassword} className="flex flex-col gap-4">
+                <div className="bg-purple-50 border border-purple-100 rounded-lg p-3 flex items-start gap-2.5">
+                  <Shield className="w-4 h-4 text-[#4B0082] mt-0.5 shrink-0" />
+                  <p className="text-xs text-purple-900 leading-relaxed font-medium">
+                    Password must be at least 8 characters and include uppercase, lowercase, numbers, and symbols.
+                  </p>
+                </div>
+
                 {passwordError && (
                   <div className="flex items-start gap-2 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
                     <AlertCircle className="w-4 h-4 text-red-500 mt-0.5 shrink-0" />
