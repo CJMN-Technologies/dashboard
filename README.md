@@ -165,7 +165,9 @@ The dashboard interacts with the following database views and tables:
 | `"Analytics"` | `predictive_passenger_volume_forecast_quarterly`| `VIEW`| Quarterly seasonal volume distributions |
 | `"Analytics"` | `predictive_passenger_volume_forecast_1y` | `TABLE` | 1-year macro forecasting trend (High-speed indexed store) |
 | `"Analytics"` | `predictive_passenger_volume_forecast_daily` | `VIEW` | High-resolution monthly daily volume breakdown |
-| `"Analytics"` | `hourly_threshold_baselines` | `TABLE` | Hourly operational baselines, warning, and critical thresholds |
+| `"Analytics"` | `prescriptive_active_checklists` | `VIEW` | Active prescriptive tactical checklists auto-dispatched to ground staff |
+| `"Analytics"` | `predictive_topological_route_map` | `VIEW` | Real-time 13-station capacity percentages ($P_{90}$ Critical, $P_{80}$ Warning) and node status |
+| `"Analytics"` | `hourly_threshold_baselines` | `TABLE` | Hourly operational baselines, warning ($P_{80}$), and critical ($P_{90}$) thresholds |
 | `"Analytics"` | `predictive_known_events` | `VIEW` | Verified national holidays and metro-wide disruptions |
 | `"Analytics"` | `simulation_history` | `TABLE`| Persistent log of operator what-if simulation runs |
 | `"gcs"` | `incidents` | `TABLE`| Live mobile incident reports dispatched by station staff |

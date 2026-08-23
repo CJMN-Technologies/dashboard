@@ -301,6 +301,10 @@ export function LoginPage({ onLogin }: LoginPageProps) {
                     )}
                   </button>
                 </div>
+                <p className="text-[11px] text-gray-500 mt-1 flex items-center gap-1">
+                  <Shield className="w-3 h-3 text-[#4B0082] shrink-0" />
+                  <span>Strict Policy: Min 8 chars (upper, lower, digits, symbols).</span>
+                </p>
               </div>
 
               {/* Remember + Forgot */}

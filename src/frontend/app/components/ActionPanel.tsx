@@ -4,6 +4,7 @@ import { fetchWithCache } from '../utils/fetchWithCache';
 import { AlertTriangle, AlertCircle, Info, CheckCircle2, ShieldAlert, UserCheck, Loader2, CheckCheck, Archive, RefreshCw } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Button } from './ui/button';
+import { sendPushToStationOfficers } from '../../../backend/pushNotifications';
 
 type SubstepTask = {
   taskName: string;
@@ -35,7 +36,7 @@ const STATIONS: StationData[] = [
   { id: 'vmapa', name: 'V. Mapa', status: 'normal', statusText: 'No Active Alerts', protocols: [] },
   { id: 'jruiz', name: 'J. Ruiz', status: 'normal', statusText: 'No Active Alerts', protocols: [] },
   { id: 'gilmore', name: 'Gilmore', status: 'normal', statusText: 'No Active Alerts', protocols: [] },
-  { id: 'baletedrive', name: 'Betty Go-Belmonte', status: 'normal', statusText: 'No Active Alerts', protocols: [] },
+  { id: 'bettygobelmonte', name: 'Betty Go-Belmonte', status: 'normal', statusText: 'No Active Alerts', protocols: [] },
   { id: 'cubao', name: 'Araneta Center-Cubao', status: 'normal', statusText: 'No Active Alerts', protocols: [] },
   { id: 'anonas', name: 'Anonas', status: 'normal', statusText: 'No Active Alerts', protocols: [] },
   { id: 'katipunan', name: 'Katipunan', status: 'normal', statusText: 'No Active Alerts', protocols: [] },
