@@ -342,7 +342,13 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
             t === 'advisory notice' ||
             t === 'event notice' ||
             t.includes('advisory notice') ||
-            t.startsWith('[fallback]')
+            t.startsWith('[fallback]') ||
+            t.includes('photoshoot') ||
+            t.includes('pictorial') ||
+            t.includes('tor photo') ||
+            t.includes('toga fitting') ||
+            t.includes('yearbook') ||
+            t.includes('relans')
           );
         };
 
@@ -393,6 +399,7 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
               if (item.source === 'Ground Control System' || item.is_cancelled) return false;
               const urg = item.urgency?.toLowerCase();
               if (urg === 'resolved') return false;
+              if (isGenericCategoryName(item.message)) return false;
               // Requirement: ONLY Warning or Critical threshold events in Notable Events (exclude low/informational)
               return urg === 'critical' || urg === 'warning';
             })
@@ -469,6 +476,24 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
 
   useEffect(() => {
     fetchDbEvents();
+
+    // Standing Realtime subscription for external events and GCS incidents
+    const channel = supabase
+      .channel('predictive_timeline_events_sync')
+      .on('postgres_changes', { event: '*', schema: 'external', table: 'events_consolidated' }, () => {
+        fetchDbEvents();
+      })
+      .on('postgres_changes', { event: '*', schema: 'gcs', table: 'incidents' }, () => {
+        fetchDbEvents();
+      })
+      .subscribe();
+
+    const interval = setInterval(fetchDbEvents, 15000);
+
+    return () => {
+      supabase.removeChannel(channel);
+      clearInterval(interval);
+    };
   }, [fetchDbEvents]);
 
   // Compute dense active dataset applying station and time window filter

@@ -207,15 +207,14 @@ export function ActionPanel({ refreshSignal }: { refreshSignal?: number } = {}) 
     }
   }, []);
 
-  const refreshData = useCallback(() => {
-    fetchProtocols();
-    fetchStatusData();
+  const refreshData = useCallback(async () => {
+    await Promise.allSettled([fetchProtocols(), fetchStatusData()]);
   }, [fetchProtocols, fetchStatusData]);
 
   const handleManualRefresh = async () => {
     setIsRefreshing(true);
-    await Promise.allSettled([fetchProtocols(), fetchStatusData()]);
-    setTimeout(() => setIsRefreshing(false), 500);
+    await refreshData();
+    setTimeout(() => setIsRefreshing(false), 400);
   };
 
   // Sync with Node Map refresh signal whenever topological route map updates
@@ -238,7 +237,7 @@ export function ActionPanel({ refreshSignal }: { refreshSignal?: number } = {}) 
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [fetchStatusData]);
+  }, [refreshData, fetchStatusData]);
 
   const selectedStation = stations.find(s => s.id === selectedStationId) || stations[0];
   const visibleProtocols = selectedStation.protocols.filter(p => !archivedProtocols.has(p.id));
@@ -281,11 +280,11 @@ export function ActionPanel({ refreshSignal }: { refreshSignal?: number } = {}) 
           <button
             onClick={handleManualRefresh}
             disabled={isRefreshing}
-            title="Refresh recommended actions and protocols"
-            className="flex items-center gap-1.5 bg-slate-50 hover:bg-purple-50 text-slate-600 hover:text-[#4B0082] px-2 py-1 rounded text-[11px] font-semibold transition-all cursor-pointer border border-slate-200 shadow-sm active:scale-95 disabled:opacity-50"
+            title="Force sync latest task completion statuses from Ground Control mobile officers"
+            className="flex items-center gap-1.5 bg-purple-50/80 hover:bg-purple-100 text-[#4B0082] px-2.5 py-1 rounded-md text-[11px] font-bold transition-all cursor-pointer border border-purple-200/80 shadow-sm active:scale-95 disabled:opacity-50"
           >
-            <RefreshCw className={`w-3 h-3 ${isRefreshing ? 'animate-spin text-[#4B0082]' : ''}`} />
-            <span>{isRefreshing ? 'Syncing...' : 'Refresh'}</span>
+            <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-[#4B0082]' : ''}`} />
+            <span>{isRefreshing ? 'Syncing...' : 'Sync Ground Tasks'}</span>
           </button>
         </div>
         <p className="text-[11px] text-gray-500 font-medium">

@@ -52,7 +52,7 @@ Command Center Dashboard/
   * **1 Year (Yearly Trend)**: 12-month macroeconomic transit demand with H1/H2 zooms.
 * **Per-Station Filtering**: Line-wide aggregate view (`All Stations`) + 13 individual LRT-2 station drilldowns with zero line-sum discrepancy against platform limits.
 * **Dynamic Platform Capacity Benchmarking**: Adaptive headroom thresholds scaling from line-wide 24,000 pax/hr to station-specific safety limits (`"Station Capacity".station_platform_capacity`).
-* **Notable Events Timeline Sync**: Synchronizes verified public non-working holidays, major transport strikes, and high-impact regional disruptions into unified timeline event pills with hover metadata.
+* **Notable Events Timeline Sync**: Synchronizes verified public non-working holidays, major transport strikes, and high-impact regional disruptions into unified timeline event pills with hover metadata. Employs standing Supabase Realtime subscriptions (`external.events_consolidated` and `gcs.incidents`) with defensive frontend exclusion for routine student photoshoots, toga rentals, and administrative memos.
 
 ### 2b. Predictive Scenario Simulator (`SimulatorSandbox.tsx` & `SimulationReportModal.tsx`)
 * **Interactive What-If Modeling Engine**: Enables transit controllers to simulate custom urban disruptions:
@@ -76,7 +76,7 @@ Command Center Dashboard/
   * 🔵 **LOW / INFO** ($F_s < 0.45$): Routine academic milestones, late registrations, university exams, and fair weather baselines.
 * **Incident Lifecycle & Auto-Resolution**: Resolved or cancelled incidents immediately disappear from the dashboard feed; active incidents respect their assigned `duration_hours` before expiring.
 
-### 2d. Prescriptive Protocols & APTA Integration (`PrescriptiveActionsCard.tsx`)
+### 2d. Prescriptive Protocols & APTA Integration (`ActionPanel.tsx` & `PrescriptiveActionsCard.tsx`)
 * **Standardized Safety Mapping**: Maps active congestion levels and environmental disruptions directly to American Public Transportation Association standards (`APTA-01` through `APTA-06`):
   * `APTA-01`: Platform Edge Safety & Crowd Metering
   * `APTA-02`: Inflow Faregate Throttling & Concourse Queuing
@@ -84,7 +84,9 @@ Command Center Dashboard/
   * `APTA-04`: Station Bypass & Train Headway Compression
   * `APTA-05`: Multi-Agency Bus Augmentation & Street Dispatch
   * `APTA-06`: Station Closure & Full Transit Evacuation
-* **Ground Staff Task Dispatch**: Generates actionable tactical checklists synchronized in real time with ground personnel operating the Ground Control Mobile App.
+* **Ground Staff Task Dispatch & Bidirectional Sync**:
+  * Automatically propagates prescriptive crowd-management tasks to station platform staff via `Analytics.prescriptive_active_checklists`.
+  * **Realtime Task Sync Engine**: Employs Supabase Realtime WebSocket channels on `Analytics.protocol_task_status` combined with a dedicated **"Sync Ground Tasks"** manual refresh button, enabling sub-second progress reflection on the dashboard when station officers complete tasks on mobile.
 
 ---
 
