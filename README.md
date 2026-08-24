@@ -1,6 +1,6 @@
-# Command Center — Decision Support Dashboard (Desktop & Web)
+# Command Center — Decision Support Dashboard (Desktop Application)
 
-A mission-critical Next.js decision intelligence and prescriptive crowd management dashboard built for LRT-2 transit control operations. The application bridges predictive passenger volume forecasting ($B_m$), real-time environmental friction anomalies (weather, civic, academic), automated APTA crowd-control protocols (`APTA-01` to `APTA-06`), and ground staff coordination. Configured for dual deployment as a responsive web platform and a packaged Electron desktop application.
+A mission-critical standalone **Desktop Application** engineered with Next.js and packaged via Electron for LRT-2 transit control center operators. The desktop dashboard integrates predictive passenger volume forecasting ($B_m$), real-time environmental friction anomalies (weather, civic, academic), automated APTA crowd-control protocols (`APTA-01` to `APTA-06`), and live ground staff coordination across the 13-station corridor.
 
 ---
 
@@ -9,7 +9,7 @@ A mission-critical Next.js decision intelligence and prescriptive crowd manageme
 ```text
 Command Center Dashboard/
 ├── electron/
-│   ├── main.js                          # Electron lifecycle, window bounds, secure IPC handlers
+│   ├── main.js                          # Electron lifecycle, window bounds (min-width: 960px), secure IPC
 │   └── preload.js                       # Sandboxed context bridge for desktop operations
 ├── src/
 │   ├── backend/
@@ -38,9 +38,25 @@ Command Center Dashboard/
 
 ---
 
-## 2. Core Functional Modules
+## 2. The 3 Dataset Typologies & 3 Analytics Tiers
 
-### 2a. Multi-Horizon Predictive Volume Analytics (`PredictiveTimeline.tsx`)
+The Decision Support Dashboard is powered by three dataset categories across three analytical layers:
+
+### The 3 Datasets
+1. **Internal Datasets:** Historical hourly turnstile actuals (`AFCS.ridership_2021`–`2025`), physical station platform capacities (`"Station Capacity".station_platform_capacity`), and field incidents (`gcs.incidents`).
+2. **External Datasets:** Open-Meteo & PAGASA weather observations (`external.weather_current`), scraped university and LGU advisories (`external.events_consolidated`), and academic calendar events.
+3. **Literature-Based Datasets:** 20 calibrated friction weights (`external.friction_weight`), demand elasticity multipliers ($\psi, \beta$), and APTA crowd-management standard protocols (`APTA-01` to `APTA-06`).
+
+### The 3 Analytics Tiers in the Cockpit
+- **Tier 1 (Descriptive):** Live Commuter Friction Index ($CFI$) gauge, station topological status map (Warning $P_{80}$ and Critical $P_{90}$ non-parametric percentile baselines), and corridor-wide weather telemetry.
+- **Tier 2 (Predictive):** Multi-horizon passenger volume forecasting (`24h`, `1w`, `quarterly`, `1y`), dynamic external shock post-processing ($V_p$), and interactive what-if simulation sandbox.
+- **Tier 3 (Prescriptive):** Interpretable Decision Trees, automated APTA tactical crowd management directives, and sub-second bidirectional task synchronization with Ground Control mobile.
+
+---
+
+## 3. Core Functional Modules
+
+### 3a. Multi-Horizon Predictive Volume Analytics (`PredictiveTimeline.tsx`)
 * **0ms Instant In-Memory Pre-Caching Architecture**:
   * Decouples macro horizon datasets (24h, 1W, Q1–Q4, 1Y) and all 12 monthly daily breakdown slices into client-side in-memory refs on initial boot.
   * Time period switches (24h, 1W, Q1–Q4, 1Y), station selections, and custom operating hour slices compute synchronously in memory in `< 2ms` with **zero network query storms** and zero race conditions.
@@ -52,9 +68,9 @@ Command Center Dashboard/
   * **1 Year (Yearly Trend)**: 12-month macroeconomic transit demand with H1/H2 zooms.
 * **Per-Station Filtering**: Line-wide aggregate view (`All Stations`) + 13 individual LRT-2 station drilldowns with zero line-sum discrepancy against platform limits.
 * **Dynamic Platform Capacity Benchmarking**: Adaptive headroom thresholds scaling from line-wide 24,000 pax/hr to station-specific safety limits (`"Station Capacity".station_platform_capacity`).
-* **Notable Events Timeline Sync**: Synchronizes verified public non-working holidays, major transport strikes, and high-impact regional disruptions into unified timeline event pills with hover metadata. Employs standing Supabase Realtime subscriptions (`external.events_consolidated` and `gcs.incidents`) with defensive frontend exclusion for routine student photoshoots, toga rentals, and administrative memos.
+* **Notable Events Timeline Sync**: Synchronizes verified public non-working holidays, major transport strikes, and high-impact regional disruptions into unified timeline event pills with hover metadata.
 
-### 2b. Predictive Scenario Simulator (`SimulatorSandbox.tsx` & `SimulationReportModal.tsx`)
+### 3b. Predictive Scenario Simulator (`SimulatorSandbox.tsx` & `SimulationReportModal.tsx`)
 * **Interactive What-If Modeling Engine**: Enables transit controllers to simulate custom urban disruptions:
   * **Triggers Supported**: Transport Strikes, LGU Class Suspensions, Campus Surge Events, Severe Weather Advisories, and Headway Adjustments.
   * **Tunable Parameters**: Passenger surge/dampener multiplier, event duration (1h, 2h, 4h, 8h, 24h), incident start hour, and station target.
@@ -66,9 +82,9 @@ Command Center Dashboard/
 * **Duration-Aware Gaussian Dispersion**:
   * Applies an active event envelope $E(h)$ that maintains sustained impacts across the exact duration window before applying smooth decay curves back to normal baselines.
 * **Executive PDF Report Export (`pdfReportGenerator.ts`)**:
-  * Exports formatted A4 printable executive simulation reports featuring Inter typography, station headroom analysis, APTA crowd-control directives, dynamic diurnal forecast chart rendering, and ML validation metrics (`Accuracy`, `MAPE`, `RMSE`).
+  * Exports formatted A4 printable executive simulation reports featuring Inter typography, station headroom analysis, APTA crowd-control directives, dynamic diurnal forecast chart rendering, and ML validation metrics.
 
-### 2c. Live Urban Trigger Feed & Severity Engine (`UrbanTriggerFeed.tsx`)
+### 3c. Live Urban Trigger Feed & Severity Engine (`UrbanTriggerFeed.tsx`)
 * **Real-Time Data Ingestion**: Consolidates live entries from `external.weather_current`, `external.events_consolidated`, and ground incident dispatches from `gcs.incidents`.
 * **3-Tier Severity Calibration**:
   * 🔴 **CRITICAL** ($F_s \ge 0.80$): Red rainfall warnings ($>30.0$ mm/hr), Typhoon Signal No. 2+, confirmed full-day class suspensions, transport strikes (`MANIBELA`/`PISTON`), and critical ground emergencies.
@@ -76,7 +92,7 @@ Command Center Dashboard/
   * 🔵 **LOW / INFO** ($F_s < 0.45$): Routine academic milestones, late registrations, university exams, and fair weather baselines.
 * **Incident Lifecycle & Auto-Resolution**: Resolved or cancelled incidents immediately disappear from the dashboard feed; active incidents respect their assigned `duration_hours` before expiring.
 
-### 2d. Prescriptive Protocols & APTA Integration (`ActionPanel.tsx` & `PrescriptiveActionsCard.tsx`)
+### 3d. Prescriptive Protocols & APTA Integration (`ActionPanel.tsx` & `PrescriptiveActionsCard.tsx`)
 * **Standardized Safety Mapping**: Maps active congestion levels and environmental disruptions directly to American Public Transportation Association standards (`APTA-01` through `APTA-06`):
   * `APTA-01`: Platform Edge Safety & Crowd Metering
   * `APTA-02`: Inflow Faregate Throttling & Concourse Queuing
@@ -90,20 +106,20 @@ Command Center Dashboard/
 
 ---
 
-## 3. Tech Stack & Dependencies
+## 4. Tech Stack & Dependencies
 
 | Layer | Technology | Version | Purpose |
 | :--- | :--- | :--- | :--- |
 | **Framework** | Next.js (App Router) | `16.2.0` | React server/client rendering & optimization |
-| **Desktop Runtime** | Electron | `^31.0.0` | Cross-platform standalone desktop distribution |
-| **Styling** | TailwindCSS & Emotion | `^3.4.0` | Modern layout utility classes & theme tokens |
+| **Desktop Runtime** | Electron | `^31.0.0` | Standalone desktop application packaging for Windows |
+| **Styling** | TailwindCSS & Emotion | `^3.4.0` | Modern layout utility classes & dark-theme tokens |
 | **Data Visualization**| Recharts & Lucide React| `^2.12.0` | High-performance interactive charting and icon sets |
-| **PDF Generation** | html2pdf.js & jsPDF | `^0.10.1` | Instant client-side A4 executive report compilation |
+| **PDF Generation** | html2pdf.js & jsPDF | `^0.10.1` | Client-side A4 executive report compilation |
 | **Database/Realtime** | Supabase JS Client | `^2.43.0` | Schema-isolated PostgreSQL queries & WebSocket feeds |
 
 ---
 
-## 4. Environment Configuration
+## 5. Environment Configuration
 
 Create a `.env.local` file in the root directory:
 
@@ -120,44 +136,38 @@ SMTP_USER=<your-email>
 SMTP_PASS=<your-app-password>
 SMTP_FROM="Sender Name <sender@example.com>"
 
-# Optional Desktop / Telemetry Config
+# Desktop Configuration
 NEXT_PUBLIC_APP_ENV=production
 NEXT_PUBLIC_DASHBOARD_PORT=3002
 ```
 
 ---
 
-## 5. Installation & Execution
+## 6. Installation & Execution
 
-### Development Mode (Web + Electron Concurrently)
+### Development Mode (Next.js & Electron Desktop Concurrently)
 ```bash
 # 1. Install dependencies
 npm install
 
-# 2. Run Next.js and Electron concurrently
+# 2. Run Next.js and Electron Desktop concurrently
 npm run dev
 ```
 
-### Web-Only Development Mode
-```bash
-# Run web client on http://localhost:3002
-npm run dev:next
-```
-
-### Desktop Packaging (Standalone Executable)
+### Desktop Packaging (Standalone Windows Executable)
 ```bash
 # 1. Build the production static export
-npx next build
+npm run build:next
 
-# 2. Package into a Windows .exe installer
-npx electron-builder --win nsis
+# 2. Package into a standalone Windows installer / executable (.exe)
+npm run build:electron
 ```
+
+The compiled installer and standalone executable are generated in `dist/`.
 
 ---
 
-## 6. Real-Time Supabase Integration Endpoints
-
-The dashboard interacts with the following database views and tables:
+## 7. Real-Time Supabase Integration Endpoints
 
 | Schema | Resource | Type | Purpose |
 |---|---|:---:|---|
