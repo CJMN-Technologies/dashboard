@@ -400,6 +400,7 @@ export function SimulatorSandbox() {
   const [simulations, setSimulations] = useState<SimulationResult[]>([]);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [simExecutionStatus, setSimExecutionStatus] = useState<Record<string, ExecutionStatus>>({});
+  const [isOnline, setIsOnline] = useState<boolean>(typeof navigator !== 'undefined' ? navigator.onLine : true);
 
   const fetchSimulationsFromDB = async () => {
     const { data, error } = await supabase
@@ -639,12 +640,161 @@ export function SimulatorSandbox() {
     }
   };
 
+  useEffect(() => {
+    const handleOnline = () => {
+      setIsOnline(true);
+      syncOfflineQueue();
+    };
+    const handleOffline = () => {
+      setIsOnline(false);
+      toast.error('Internet disconnected. Operating in offline mode.');
+    };
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
+  const syncOfflineQueue = async () => {
+    try {
+      const q = localStorage.getItem('@offline_simulator_queue');
+      if (!q) return;
+      const queue = JSON.parse(q);
+      if (!Array.isArray(queue) || queue.length === 0) return;
+      
+      toast.info(`Internet restored! Processing ${queue.length} offline simulations to database...`);
+      localStorage.removeItem('@offline_simulator_queue');
+      
+      const stationThresholdMap: Record<string, number> = {
+        'Recto': 1200, 'Legarda': 400, 'Pureza': 400, 'V. Mapa': 400, 'J. Ruiz': 400,
+        'Gilmore': 400, 'Betty Go-Belmonte': 400, 'Araneta Center-Cubao': 1500,
+        'Anonas': 450, 'Katipunan': 500, 'Santolan': 500, 'Marikina-Pasig': 500, 'Antipolo': 600
+      };
+
+      for (const item of queue) {
+        const { selectedStations, incidentType, startTime, duration, severity, eventHeadcount, trainHeadway, scenarioDate } = item;
+        
+        let p_weather_score = 0.0;
+        let p_academic_score = 0.0;
+        let p_civic_score = 0.0;
+        const sevMap: Record<string, number> = { 'Localized': 0.3, 'Moderate': 0.6, 'Severe': 0.8, 'Widespread': 1.0 };
+        let mag = sevMap[severity] || 0.5;
+        if (eventHeadcount > 5000) mag = Math.min(1.0, mag + (eventHeadcount - 5000) / 100000);
+
+        if (incidentType.includes('Weather')) p_weather_score = mag;
+        else if (incidentType.includes('Class') || incidentType.includes('University')) p_academic_score = mag;
+        else p_civic_score = mag;
+        if (trainHeadway > 4) p_civic_score = Math.min(1.0, p_civic_score + (trainHeadway - 4) * 0.04);
+
+        for (const stationName of selectedStations) {
+          const cleanName = stationName.replace(' Station', '').trim();
+          
+          const { data: driftData } = await supabase.schema('Analytics').from('descriptive_model_auditing_drift_tracking').select('error, absolute_percentage_error').eq('station_name', cleanName).limit(100);
+          let stationMape = 0.95; let stationRmse = 11.15; let stationAcc = 99.0; let stationConf = 95.6;
+          if (driftData && driftData.length > 0) {
+            const avgM = driftData.reduce((acc, r) => acc + Number(r.absolute_percentage_error || 0), 0) / driftData.length;
+            const sumSq = driftData.reduce((acc, r) => acc + Math.pow(Number(r.error || 0), 2), 0);
+            stationMape = Math.round(avgM * 100) / 100;
+            stationRmse = Math.round(Math.sqrt(sumSq / driftData.length) * 100) / 100;
+            stationAcc = Math.round(Math.max(90, Math.min(99.8, 100 - avgM)) * 10) / 10;
+            stationConf = Math.round((stationAcc - 3.4) * 10) / 10;
+          }
+
+          const historicalBaseline = await fetchHistoricalBaseline(stationName, scenarioDate, startTime);
+          const baselineOverride = historicalBaseline ? Math.round(historicalBaseline) : null;
+          const scenarioDay = (() => { const d = new Date(scenarioDate); const js = d.getDay(); return js === 0 ? 7 : js; })();
+
+          const { data, error } = await supabase.schema('Analytics').rpc('predictive_what_if_scenario_simulator', {
+            p_station_name: cleanName, p_day_of_week: scenarioDay, p_hour_period: startTime, p_flow_type: 'entry',
+            p_weather_score, p_academic_score, p_civic_score, p_baseline_override: baselineOverride,
+          });
+
+          if (!error && data) {
+            const resultRow = Array.isArray(data) ? data[0] : data;
+            const peakVolume = resultRow?.simulated_forecasted_peak ? Math.round(Number(resultRow.simulated_forecasted_peak)) : 1000;
+            const variancePct = resultRow?.forecasted_peak_variance ? Number(resultRow.forecasted_peak_variance) : 12.5;
+            const threshold = stationThresholdMap[cleanName] || 1200;
+            const capacityPct = Math.min(100, Math.round((peakVolume / threshold) * 100));
+            const runSeq = String(Math.floor(Math.random() * 1000)).padStart(3, '0');
+            const dateCompact = (scenarioDate || new Date().toISOString().split('T')[0]).replace(/-/g, '');
+            const simId = `SIM-${dateCompact}-${runSeq}`;
+
+            await supabase.schema('Analytics').from('simulation_history').insert({
+              simulation_id: simId, run_number: 1, station_name: cleanName, trigger_type: incidentType, severity: severity,
+              event_headcount: eventHeadcount || 0, train_headway: trainHeadway || 4, scenario_date: scenarioDate,
+              start_time: startTime || '15:00', duration: duration || '2 Hours', weather_score: p_weather_score,
+              academic_score: p_academic_score, civic_score: p_civic_score, simulated_peak_volume: peakVolume,
+              variance_percentage: variancePct,
+              simulated_threat_level: resultRow?.simulated_threat_level || (capacityPct >= 90 ? 'Critical' : capacityPct >= 80 ? 'Warning' : 'Normal'),
+              model_mape: stationMape, model_rmse: stationRmse, model_accuracy: stationAcc, model_confidence: stationConf,
+              executed_at: new Date().toISOString(), is_archived: false,
+            });
+          }
+        }
+      }
+      toast.success(`Successfully synced and recalculated offline scenarios!`);
+      // Update UI by flushing state and reloading from DB so offline estimates are overwritten
+      setSimulations(prev => prev.filter(s => !s.id.includes('OFFLINE')));
+      await fetchSimulationsFromDB();
+    } catch (err) {
+      console.warn("Failed to sync offline simulator queue", err);
+    }
+  };
+
   const handleSubmit = async () => {
     if (selectedStations.length === 0 || !incidentType || !startTime || !duration || !severity) {
       toast.error('Please fill in all simulation parameters (select at least 1 station)');
       return;
     }
     setIsRunning(true);
+
+    if (!isOnline) {
+      const queueItem = { selectedStations, incidentType, startTime, duration, severity, eventHeadcount, trainHeadway, scenarioDate, timestamp: Date.now() };
+      const q = localStorage.getItem('@offline_simulator_queue');
+      const queue = q ? JSON.parse(q) : [];
+      queue.push(queueItem);
+      localStorage.setItem('@offline_simulator_queue', JSON.stringify(queue));
+
+      const newSimResults: SimulationResult[] = [];
+      for (const stationName of selectedStations) {
+        const fullStationName = stationName.includes('Station') ? stationName : `${stationName} Station`;
+        const runSeq = String(simulations.length + newSimResults.length + 1).padStart(3, '0');
+        const dateCompact = (scenarioDate || new Date().toISOString().split('T')[0]).replace(/-/g, '');
+        const simId = `SIM-OFFLINE-${dateCompact}-${runSeq}`;
+        
+        const autoMap: Record<string, number> = { 'Localized': 40, 'Moderate': 65, 'Severe': 85, 'Widespread': 95 };
+        let estPeak = autoMap[severity] || 50;
+        if (eventHeadcount > 5000) estPeak += 5;
+        if (trainHeadway > 4) estPeak += 5;
+        estPeak = Math.min(100, estPeak);
+
+        newSimResults.push({
+          id: simId,
+          runNumber: simulations.length + newSimResults.length + 1,
+          station: fullStationName,
+          triggerType: incidentType,
+          startTime: startTime || '15:00',
+          duration: duration || '2 Hours',
+          severity,
+          eventHeadcount: eventHeadcount > 0 ? eventHeadcount : undefined,
+          trainHeadway: trainHeadway || 4,
+          scenarioDate: scenarioDate,
+          forecastedPeak: `${estPeak}% (Offline Est.)`,
+          peakValue: estPeak,
+          dateLabel: new Date(scenarioDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
+          timestamp: new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true }),
+          archived: false,
+          status: 'pending',
+        });
+      }
+      setSimulations(prev => [...newSimResults, ...prev]);
+      setActiveReport(newSimResults[0]);
+      setIsRunning(false);
+      toast.success('Offline: Simulation saved to queue. Will calculate accurately when reconnected.');
+      return;
+    }
 
     /* Score routing — each trigger feeds its own coefficient channel */
     let p_weather_score = 0.0;
