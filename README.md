@@ -90,7 +90,16 @@ The Decision Support Dashboard is powered by three dataset categories across thr
   * 🔴 **CRITICAL** ($F_s \ge 0.80$): Red rainfall warnings ($>30.0$ mm/hr), Typhoon Signal No. 2+, confirmed full-day class suspensions, transport strikes (`MANIBELA`/`PISTON`), and critical ground emergencies.
   * 🟡 **WARNING** ($0.45 \le F_s < 0.80$): Orange/Yellow rainfall warnings ($7.5–30.0$ mm/hr), Typhoon Signal No. 1, arena concerts (Smart Araneta Coliseum), university graduations, and active concourse bottlenecks.
   * 🔵 **LOW / INFO** ($F_s < 0.45$): Routine academic milestones, late registrations, university exams, and fair weather baselines.
+* **Source Origin vs Friction Domain Decoupling**:
+  * Decouples the reporting entity origin (`source_type = 'lgu'` vs `'academic'`) from the academic friction variable ($A_{sw}$) in the literature formula.
+  * When Local Government Units (e.g., *Quezon City Government*, *Manila Public Information Office*, *San Juan City PIO*, *Pasig City PIO*, *Marikina PIO*, *Antipolo City Government*, *Municipality of Cainta*) announce class suspensions, the notices affect student mobility ($A_{sw}$) while remaining strictly categorized as `source_type = 'lgu'` with blue civic badges (`LGU`) and full filter isolation on the dashboard.
+  * Includes client-side defensive regex normalization ensuring reporting source names containing government/PIO keywords are never misrouted, while distinguishing schools containing city names (e.g. *St. Paul University Quezon City*, *World Citi Colleges Quezon City*).
 * **Incident Lifecycle & Auto-Resolution**: Resolved or cancelled incidents immediately disappear from the dashboard feed; active incidents respect their assigned `duration_hours` before expiring.
+* **Topological Status & Action Panel Synchronization**:
+  * Both the station topological capacity map (`StationTopologicalMap.tsx`) and the action panel (`ActionPanel.tsx`) derive real-time status strictly from `"Analytics".predictive_topological_route_map` using continuous capacity percentages and unified $P_{80}$ Warning / $P_{90}$ Critical threshold classifications.
+  * Both modules employ alphanumeric station key normalization (`replace(/[^a-z0-9]/g, '')`) to eliminate mismatch discrepancies across station identifiers.
+* **Desktop Window Constraints & Layout Locking**:
+  * Electron desktop window bounds enforce a hard `min-width: 960px` (`electron/main.js`) to guarantee multi-column grid stability, prevent telemetry clipping, and preserve cockpit readability across operational multi-monitor setups.
 
 ### 3d. Prescriptive Protocols & APTA Integration (`ActionPanel.tsx` & `PrescriptiveActionsCard.tsx`)
 * **Standardized Safety Mapping**: Maps active congestion levels and environmental disruptions directly to American Public Transportation Association standards (`APTA-01` through `APTA-06`):

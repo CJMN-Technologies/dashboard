@@ -316,7 +316,31 @@ export function UrbanTriggerFeed() {
                 }
               }
 
-              const groupKey = `${t.source_type}||${t.source}||${cleanMessage}||${t.urgency}`;
+              // Defensive LGU vs Academic source normalization
+              let resolvedSourceType = (t.source_type || '').toLowerCase();
+              const sourceLower = (t.source || '').toLowerCase();
+              const isLguSource =
+                sourceLower.includes('government') ||
+                sourceLower.includes('public information office') ||
+                /\bpio\b/.test(sourceLower) ||
+                sourceLower.includes('municipality') ||
+                sourceLower.includes('mmda') ||
+                sourceLower.includes('cainta');
+              const isAcademicSource =
+                sourceLower.includes('university') ||
+                sourceLower.includes('college') ||
+                sourceLower.includes('school') ||
+                sourceLower.includes('varsitarian') ||
+                sourceLower.includes('council') ||
+                sourceLower.includes('student');
+
+              if (isLguSource && !isAcademicSource) {
+                resolvedSourceType = 'lgu';
+              } else if (!resolvedSourceType) {
+                resolvedSourceType = isAcademicSource ? 'academic' : 'lgu';
+              }
+
+              const groupKey = `${resolvedSourceType}||${t.source}||${cleanMessage}||${t.urgency}`;
 
               const stationList = t.station_name ? t.station_name.split(',').map((s: string) => s.trim()).filter(Boolean) : [];
 
@@ -324,7 +348,7 @@ export function UrbanTriggerFeed() {
                 map.set(groupKey, {
                   key: groupKey,
                   trigger_id: t.trigger_id,
-                  source_type: t.source_type || 'lgu',
+                  source_type: resolvedSourceType,
                   source: t.source || 'Urban Advisory',
                   cleanMessage,
                   urgency: t.urgency || 'warning',
