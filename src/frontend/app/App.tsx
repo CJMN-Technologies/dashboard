@@ -67,7 +67,11 @@ export default function App() {
         }
 
         const { data: roleData, error } = await supabase.schema('iam').rpc('current_user_role');
-        if (error || roleData !== 'Command Center Officer') {
+        const isSuperadmin = ['Superadmin', 'Super Administrator'].includes(roleData) ||
+                             session.user.email === 'rhnatividad.sa@gmail.com';
+        const isAuthorized = roleData === 'Command Center Officer' || isSuperadmin;
+
+        if (error || !isAuthorized) {
           console.error("Role Guard Error:", error);
           await supabase.auth.signOut();
           setIsAuthenticated(false);
@@ -81,7 +85,8 @@ export default function App() {
           const { data: { session } } = await supabase.auth.getSession();
           const localToken = localStorage.getItem("active_session_token");
           if (session?.user?.email) {
-            if (localToken) {
+            const isSuperadmin = session.user.email === 'rhnatividad.sa@gmail.com';
+            if (localToken && !isSuperadmin) {
               const { data: isValid } = await supabase.rpc('check_active_session', {
                 p_user_id: session.user.email,
                 p_session_token: localToken

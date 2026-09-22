@@ -174,6 +174,11 @@ npm run build:electron
 
 The compiled installer and standalone executable are generated in `dist/`.
 
+### 6a. Authentication & Universal Superadmin Access
+* **Supported Roles:** Authenticated access is granted to `Command Center Officer` (`CCOxxxx`) and Tier-0 `Superadmin` (`SAxxxx` / `PO-ADMIN` / `rhnatividad.sa@gmail.com`).
+* **Superadmin Privileges:** Superadmin accounts bypass single-device concurrency limits to enable simultaneous monitoring, receive elevated UI status indicators in the profile dropdown, and hold unconditional operational access.
+* **Login Interface Cleanliness:** The login screen is streamlined with minimal credentials input; strict password complexity policy notices (`Min 8 chars, uppercase, lowercase, numbers, symbols`) are rendered exclusively inside the authenticated **Change Password** modal in the header.
+
 ---
 
 ## 7. Real-Time Supabase Integration Endpoints

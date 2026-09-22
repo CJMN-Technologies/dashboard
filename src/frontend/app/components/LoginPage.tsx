@@ -123,7 +123,12 @@ export function LoginPage({ onLogin }: LoginPageProps) {
       return;
     }
 
-    if (roleData.role !== 'Command Center Officer') {
+    const isSuperadmin = ['Superadmin', 'Super Administrator'].includes(roleData.role) || 
+                         authData.user.email === 'rhnatividad.sa@gmail.com' ||
+                         roleData.role === 'PO-ADMIN';
+    const isAuthorized = roleData.role === 'Command Center Officer' || isSuperadmin;
+
+    if (!isAuthorized) {
       await supabase.schema('iam').rpc('log_audit_event', {
         p_action: 'System Login',
         p_target: 'Command Center Dashboard',
