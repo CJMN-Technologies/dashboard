@@ -74,8 +74,22 @@ export function LoginPage({ onLogin }: LoginPageProps) {
       return;
     }
 
+    let loginEmail = username.trim();
+    if (!loginEmail.includes('@')) {
+      const { data: userData } = await supabase
+        .schema('iam')
+        .from('users')
+        .select('email')
+        .eq('username', loginEmail)
+        .maybeSingle();
+
+      if (userData?.email) {
+        loginEmail = userData.email;
+      }
+    }
+
     const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
-      email: username,
+      email: loginEmail,
       password: password,
     });
 
@@ -87,18 +101,19 @@ export function LoginPage({ onLogin }: LoginPageProps) {
       return;
     }
 
-    // Single Active Device Check: Log warning instead of hard blocking cross-application desktop sessions
+    // Single Active Device Check: Hard block if account is active on another device
     const userIdentifier = authData.user.id || authData.user.email || username;
-    try {
-      const { data: canLogin } = await supabase.schema('iam').rpc('can_account_login', {
-        p_user_id: userIdentifier
-      });
+    const { data: canLogin } = await supabase.schema('iam').rpc('can_account_login', {
+      p_user_id: userIdentifier
+    });
 
-      if (canLogin && canLogin.allowed === false) {
-        console.warn('Active session notice:', canLogin.message);
-      }
-    } catch (err) {
-      console.warn('can_account_login check non-blocking:', err);
+    if (canLogin && canLogin.allowed === false) {
+      await supabase.auth.signOut();
+      setError(canLogin.message || 'Account is currently active on another device. Please log out from the active device before signing in here.');
+      setIsLoading(false);
+      setShake(true);
+      setTimeout(() => setShake(false), 600);
+      return;
     }
 
     // RBAC Check
