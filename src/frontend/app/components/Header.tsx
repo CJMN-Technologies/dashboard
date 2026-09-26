@@ -102,15 +102,15 @@ export function Header({ onLogout }: HeaderProps) {
             {/* LRT Logo in upper left */}
             <img src={logoImage.src} alt="LRT Logo" className="w-10 h-10 sm:w-14 sm:h-14 object-contain shrink-0" />
             <div className="min-w-0">
-              <h1 className="text-white text-base sm:text-xl tracking-wide font-bold truncate">Command Center</h1>
-              <p className="header-subtitle text-xs sm:text-sm text-[#D8BFD8] font-medium font-['Inter'] truncate">Decision Support Dashboard</p>
+              <h1 className="text-white tracking-wide font-bold truncate leading-tight" style={{ fontSize: "1.25rem", letterSpacing: "0.02em" }}>Command Center</h1>
+              <p className="header-subtitle text-[#D8BFD8] font-medium font-['Inter'] truncate" style={{ fontSize: "0.85rem", marginTop: "2px" }}>Decision Support Dashboard</p>
             </div>
           </div>
 
           {/* Date/Time and Logout */}
           <div className="flex items-center gap-3 sm:gap-4 shrink-0">
             {/* Date: 16px Inter Medium */}
-            <div className="text-white text-xs sm:text-sm font-medium font-['Inter'] whitespace-nowrap">
+            <div className="text-white font-medium font-['Inter'] whitespace-nowrap" style={{ fontSize: "0.95rem" }}>
               {new Date().toLocaleDateString('en-US', {
                 month: 'short',
                 day: 'numeric',
