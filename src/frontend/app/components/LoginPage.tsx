@@ -138,9 +138,7 @@ export function LoginPage({ onLogin }: LoginPageProps) {
       return;
     }
 
-    const isSuperadmin = ['Superadmin', 'Super Administrator'].includes(roleData.role) || 
-                         authData.user.email === 'rhnatividad.sa@gmail.com' ||
-                         roleData.role === 'PO-ADMIN';
+    const isSuperadmin = ['Superadmin', 'Super Administrator', 'PO-ADMIN'].includes(roleData.role);
     const isAuthorized = roleData.role === 'Command Center Officer' || isSuperadmin;
 
     if (!isAuthorized) {

@@ -67,8 +67,7 @@ export default function App() {
         }
 
         const { data: roleData, error } = await supabase.schema('iam').rpc('current_user_role');
-        const isSuperadmin = ['Superadmin', 'Super Administrator'].includes(roleData) ||
-                             session.user.email === 'rhnatividad.sa@gmail.com';
+        const isSuperadmin = ['Superadmin', 'Super Administrator', 'PO-ADMIN'].includes(roleData);
         const isAuthorized = roleData === 'Command Center Officer' || isSuperadmin;
 
         if (error || !isAuthorized) {
@@ -85,7 +84,8 @@ export default function App() {
           const { data: { session } } = await supabase.auth.getSession();
           const localToken = localStorage.getItem("active_session_token");
           if (session?.user?.email) {
-            const isSuperadmin = session.user.email === 'rhnatividad.sa@gmail.com';
+            const { data: currentRole } = await supabase.schema('iam').rpc('current_user_role');
+            const isSuperadmin = ['Superadmin', 'Super Administrator', 'PO-ADMIN'].includes(currentRole);
             if (localToken && !isSuperadmin) {
               const { data: isValid } = await supabase.rpc('check_active_session', {
                 p_user_id: session.user.email,

@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { LogOut, AlertCircle, Key, Lock, CheckCircle, User, Shield } from 'lucide-react';
+import { LogOut, AlertCircle, Key, Lock, CheckCircle, User, Shield, Eye, EyeOff } from 'lucide-react';
 import logoImage from '../../assets/51a2e10862f1e2c14e3d10c41955bad7b6a0b15d.png';
 import { supabase } from '../../../backend/supabase';
 import { useNetworkStatus } from '../hooks/useNetworkStatus';
@@ -48,6 +48,8 @@ export function Header({ onLogout }: HeaderProps) {
   const [passwordLoading, setPasswordLoading] = useState(false);
   const [passwordError, setPasswordError] = useState('');
   const [passwordSuccess, setPasswordSuccess] = useState('');
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -271,23 +273,41 @@ export function Header({ onLogout }: HeaderProps) {
                 )}
                 <div className="flex flex-col gap-1.5">
                   <label className="text-[#2F2F2F] text-sm font-semibold">New Password</label>
-                  <input
-                    type="password"
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    required
-                    className="w-full px-4 py-2 rounded-lg border border-[#D1D1D6] bg-[#FAFAFA] text-sm outline-none focus:ring-2 focus:ring-[#4B0082]/40 focus:border-[#4B0082] transition-all"
-                  />
+                  <div className="relative">
+                    <input
+                      type={showNewPassword ? "text" : "password"}
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      required
+                      className="w-full pl-4 pr-10 py-2 rounded-lg border border-[#D1D1D6] bg-[#FAFAFA] text-sm outline-none focus:ring-2 focus:ring-[#4B0082]/40 focus:border-[#4B0082] transition-all"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowNewPassword(!showNewPassword)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 focus:outline-none"
+                    >
+                      {showNewPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                    </button>
+                  </div>
                 </div>
                 <div className="flex flex-col gap-1.5">
                   <label className="text-[#2F2F2F] text-sm font-semibold">Confirm New Password</label>
-                  <input
-                    type="password"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    required
-                    className="w-full px-4 py-2 rounded-lg border border-[#D1D1D6] bg-[#FAFAFA] text-sm outline-none focus:ring-2 focus:ring-[#4B0082]/40 focus:border-[#4B0082] transition-all"
-                  />
+                  <div className="relative">
+                    <input
+                      type={showConfirmPassword ? "text" : "password"}
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      required
+                      className="w-full pl-4 pr-10 py-2 rounded-lg border border-[#D1D1D6] bg-[#FAFAFA] text-sm outline-none focus:ring-2 focus:ring-[#4B0082]/40 focus:border-[#4B0082] transition-all"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 focus:outline-none"
+                    >
+                      {showConfirmPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                    </button>
+                  </div>
                 </div>
                 
                 <div className="flex justify-end gap-3 mt-4">

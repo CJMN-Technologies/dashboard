@@ -175,7 +175,7 @@ npm run build:electron
 The compiled installer and standalone executable are generated in `dist/`.
 
 ### 6a. Authentication & Universal Superadmin Access
-* **Supported Roles:** Authenticated access is granted to `Command Center Officer` (`CCOxxxx`) and Tier-0 `Superadmin` (`SAxxxx` / `PO-ADMIN` / `rhnatividad.sa@gmail.com`).
+* **Supported Roles:** Authenticated access is granted to `Command Center Officer` (`CCOxxxx`) and Tier-0 `Superadmin` (`SAxxxx` / `PO-ADMIN`).
 * **Superadmin Privileges:** Superadmin accounts bypass single-device concurrency limits to enable simultaneous monitoring, receive elevated UI status indicators in the profile dropdown, and hold unconditional operational access.
 * **Login Interface Cleanliness:** The login screen is streamlined with minimal credentials input; strict password complexity policy notices (`Min 8 chars, uppercase, lowercase, numbers, symbols`) are rendered exclusively inside the authenticated **Change Password** modal in the header.
 
@@ -198,3 +198,19 @@ The compiled installer and standalone executable are generated in `dist/`.
 | `"Analytics"` | `simulation_history` | `TABLE`| Persistent log of operator what-if simulation runs |
 | `"gcs"` | `incidents` | `TABLE`| Live mobile incident reports dispatched by station staff |
 | `"APTA"` | `apta_protocols` & `apta_protocols_tactics` | `TABLE`| Official crowd-control tactical standard definitions |
+
+---
+
+## 8. Applying Updates & Redeploying
+
+Unlike a standard website, the Command Center Dashboard is distributed as a standalone `.exe` Desktop application. When changes are made to the codebase (such as updating UI, adding new API integrations, or fixing bugs), you cannot instantly push them over the web.
+
+To apply updates:
+1. Recompile the production Next.js bundle and package a new `.exe` using electron-builder:
+   ```bash
+   npm run build:next
+   npm run build:electron
+   ```
+2. Navigate to the `dist/` or `dist/win-unpacked/` folder.
+3. Take the newly generated `.exe` installer (e.g., `Command Center Decision Support Dashboard Setup 0.0.1.exe`) and distribute it to the Command Center operators. 
+4. The operators simply run the installer to overwrite their old version with the new update. Their local cache and active sessions will be preserved.
