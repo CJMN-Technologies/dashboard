@@ -1,4 +1,4 @@
-# Command Center — Decision Support Dashboard (Desktop Application)
+# Command Center: Decision Support Dashboard (Desktop Application)
 
 A mission-critical standalone **Desktop Application** engineered with Next.js and packaged via Electron for LRT-2 transit control center operators. The desktop dashboard integrates predictive passenger volume forecasting ($B_m$), real-time environmental friction anomalies (weather, civic, academic), automated APTA crowd-control protocols (`APTA-01` to `APTA-06`), and live ground staff coordination across the 13-station corridor.
 
