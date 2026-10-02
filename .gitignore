@@ -10,3 +10,12 @@ command_center_integration.md
 AGENTS.md
 CLAUDE.md
 
+# Scratch & confidential research artifacts
+scratch/
+[Aa]cademic [Pp]aper/
+[Aa]cademic-[Pp]aper/
+academic_paper/
+*manuscript*
+*Manuscript*
+*.docx
+
