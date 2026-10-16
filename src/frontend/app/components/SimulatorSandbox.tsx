@@ -724,9 +724,6 @@ export function SimulatorSandbox() {
           p_academic_score = -0.5 * mag;
         } else if (incidentType.includes('University') || incidentType.includes('Campus')) {
           p_academic_score = mag;
-          if (eventHeadcount > 0) {
-            p_academic_score = Math.min(1.0, p_academic_score + (eventHeadcount / 50000) * 0.4);
-          }
         } else if (incidentType.includes('Holiday') || incidentType.includes('Weekend')) {
           p_civic_score = -mag;
         } else if (incidentType.includes('Strike')) {
@@ -740,6 +737,11 @@ export function SimulatorSandbox() {
           p_academic_score = 0.50 * mag;
         } else {
           p_civic_score = 0.5 * mag;
+        }
+
+        // Universal Event Headcount Impact across ALL trigger types
+        if (eventHeadcount > 0) {
+          p_academic_score = Math.min(1.0, p_academic_score + (eventHeadcount / 50000) * 0.4);
         }
 
         if (trainHeadway > 4) {
@@ -771,14 +773,21 @@ export function SimulatorSandbox() {
 
           if (!error && data) {
             const resultRow = Array.isArray(data) ? data[0] : data;
-            const peakVolume = resultRow?.simulated_forecasted_peak != null && !isNaN(Number(resultRow.simulated_forecasted_peak))
+            const basePeak = resultRow?.simulated_forecasted_peak != null && !isNaN(Number(resultRow.simulated_forecasted_peak))
               ? Math.round(Number(resultRow.simulated_forecasted_peak))
               : Math.round(baselineOverride ?? 500);
-            const variancePct = resultRow?.forecasted_peak_variance != null && !isNaN(Number(resultRow.forecasted_peak_variance))
-              ? Number(resultRow.forecasted_peak_variance)
-              : 0.0;
+
+            // Factor in physical hourly arrival load from Projected Event Ridership
+            const durHours = Math.max(1, parseFloat(duration.split(' ')[0]) || 2);
+            const hourlyEventPax = eventHeadcount > 0 ? Math.round((eventHeadcount / durHours) * 1.15) : 0;
+            const headwayMultiplier = trainHeadway > 4 ? 1.0 + (trainHeadway - 4) * 0.04 : 1.0;
+            const peakVolume = Math.round((basePeak * headwayMultiplier) + hourlyEventPax);
+
             const threshold = OFFICIAL_STATION_CAPACITIES[cleanName] || 1500;
             const capacityPct = Math.min(100, Math.round((peakVolume / threshold) * 100));
+            const variancePct = (baselineOverride && baselineOverride > 0)
+              ? Math.round(((peakVolume - baselineOverride) / baselineOverride) * 10000) / 100
+              : (resultRow?.forecasted_peak_variance != null ? Number(resultRow.forecasted_peak_variance) : 0.0);
             const runSeq = String(Math.floor(Math.random() * 1000)).padStart(3, '0');
             const dateCompact = (scenarioDate || new Date().toISOString().split('T')[0]).replace(/-/g, '');
             const simId = `SIM-${dateCompact}-${runSeq}`;
@@ -873,9 +882,6 @@ export function SimulatorSandbox() {
     } else if (incidentType.includes('University') || incidentType.includes('Campus')) {
       // Campus events/exams create positive passenger influx
       p_academic_score = mag;
-      if (eventHeadcount > 0) {
-        p_academic_score = Math.min(1.0, p_academic_score + (eventHeadcount / 50000) * 0.4);
-      }
     } else if (incidentType.includes('Holiday') || incidentType.includes('Weekend')) {
       // Holiday surge produces positive influx on terminal hubs (-p_civic_score yields +0.45*mag in SQL)
       p_civic_score = -mag;
@@ -890,6 +896,11 @@ export function SimulatorSandbox() {
       p_academic_score = 0.50 * mag;
     } else {
       p_civic_score = 0.5 * mag;
+    }
+
+    // Universal Event Headcount Impact across ALL trigger types
+    if (eventHeadcount > 0) {
+      p_academic_score = Math.min(1.0, p_academic_score + (eventHeadcount / 50000) * 0.4);
     }
 
     /* Train headway penalty — each minute above 4 adds dwell queue crowding */
@@ -951,14 +962,21 @@ export function SimulatorSandbox() {
 
       if (!error && data) {
         const resultRow = Array.isArray(data) ? data[0] : data;
-        const peakVolume = resultRow?.simulated_forecasted_peak != null && !isNaN(Number(resultRow.simulated_forecasted_peak))
+        const basePeak = resultRow?.simulated_forecasted_peak != null && !isNaN(Number(resultRow.simulated_forecasted_peak))
           ? Math.round(Number(resultRow.simulated_forecasted_peak))
           : Math.round(baselineOverride ?? 500);
-        const variancePct = resultRow?.forecasted_peak_variance != null && !isNaN(Number(resultRow.forecasted_peak_variance))
-          ? Number(resultRow.forecasted_peak_variance)
-          : 0.0;
+
+        // Factor in physical hourly arrival load from Projected Event Ridership
+        const durHours = Math.max(1, parseFloat(duration.split(' ')[0]) || 2);
+        const hourlyEventPax = eventHeadcount > 0 ? Math.round((eventHeadcount / durHours) * 1.15) : 0;
+        const headwayMultiplier = trainHeadway > 4 ? 1.0 + (trainHeadway - 4) * 0.04 : 1.0;
+        const peakVolume = Math.round((basePeak * headwayMultiplier) + hourlyEventPax);
+
         const threshold = OFFICIAL_STATION_CAPACITIES[cleanName] || 1500;
         const capacityPct = Math.min(100, Math.round((peakVolume / threshold) * 100));
+        const variancePct = (baselineOverride && baselineOverride > 0)
+          ? Math.round(((peakVolume - baselineOverride) / baselineOverride) * 10000) / 100
+          : (resultRow?.forecasted_peak_variance != null ? Number(resultRow.forecasted_peak_variance) : 0.0);
         const runSeq = String(simulations.length + newSimResults.length + 1).padStart(3, '0');
         const dateCompact = (scenarioDate || new Date().toISOString().split('T')[0]).replace(/-/g, '');
         const simId = `SIM-${dateCompact}-${runSeq}`;
@@ -1277,6 +1295,8 @@ export function SimulatorSandbox() {
                       { label: 'Start Time', value: startTime },
                       { label: 'Duration', value: duration },
                       { label: 'Severity Level', value: severity },
+                      { label: 'Event Ridership', value: eventHeadcount > 0 ? `${eventHeadcount.toLocaleString()} pax` : '0 pax (Normal)' },
+                      { label: 'Train Headway', value: `${trainHeadway} min` },
                     ].map(({ label, value }) => (
                       <div key={label} className="flex items-center gap-2">
                         {value ? (
@@ -1286,7 +1306,7 @@ export function SimulatorSandbox() {
                         )}
                         <span className="text-[11px] text-gray-500 flex-1 truncate">{label}</span>
                         {value && (
-                          <span className="text-[11px] font-semibold text-slate-700 truncate max-w-[100px]">
+                          <span className="text-[11px] font-semibold text-slate-700 truncate max-w-[120px]">
                             {value.replace(' Station', '')}
                           </span>
                         )}
@@ -1296,13 +1316,22 @@ export function SimulatorSandbox() {
                   {/* Progress bar */}
                   <div className="mt-3">
                     {(() => {
-                      const filled = [selectedStations.length > 0 ? 'yes' : '', incidentType, startTime, duration, severity].filter(Boolean).length;
-                      const pct = (filled / 5) * 100;
+                      const requiredFields = [
+                        selectedStations.length > 0 ? 'yes' : '',
+                        incidentType,
+                        startTime,
+                        duration,
+                        severity,
+                        'yes', // eventHeadcount is always defined (0 is a valid normal baseline)
+                        'yes', // trainHeadway is always defined
+                      ];
+                      const filled = requiredFields.filter(Boolean).length;
+                      const pct = (filled / 7) * 100;
                       return (
                         <>
                           <div className="flex justify-between items-center mb-1">
                             <span className="text-[9px] font-bold tracking-widest text-slate-500 uppercase">Readiness</span>
-                            <span className="text-[10px] font-bold text-slate-700">{filled}/5</span>
+                            <span className="text-[10px] font-bold text-slate-700">{filled}/7</span>
                           </div>
                           <div className="h-1.5 bg-gray-200 rounded-full overflow-hidden">
                             <div

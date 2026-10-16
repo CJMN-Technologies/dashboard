@@ -434,13 +434,29 @@ function getStationDiurnalBaseline(stationName: string, hour: number): number {
         capacity = Math.max(5, Math.round(baselineCapAtH * activeSuppression + subtleWobble));
       }
 
-      const paxVolume = Math.round((capacity / 100) * thresholdPax);
+      // Base simulated passenger volume from diurnal curve
+      const baseSimPax = Math.round((capacity / 100) * thresholdPax);
+
+      // Hourly added passenger arrival/departure from Projected Event Ridership (dispersed over event window)
+      const eventHeadcount = Number(simulation.eventHeadcount || 0);
+      const addedEventPax = eventHeadcount > 0
+        ? Math.round((eventHeadcount / Math.max(1, durHours)) * envelope * 1.1)
+        : 0;
+
+      // Platform queue accumulation from degraded Train Headway
+      const trainHeadway = Number(simulation.trainHeadway || 4);
+      const headwayQueuePax = trainHeadway > 4
+        ? Math.round(baseSimPax * (trainHeadway - 4) * 0.04 * envelope)
+        : 0;
+
+      const paxVolume = baseSimPax + addedEventPax + headwayQueuePax;
+      const finalCapacity = Math.min(100, Math.round((paxVolume / thresholdPax) * 100));
       const baselinePax = Math.round(baselinePaxAtH);
       const isPeak = Math.abs(h - startHour) < 0.25;
 
       return {
         time: timeLabel,
-        capacity,
+        capacity: finalCapacity,
         paxVolume,
         baselinePax,
         baseline: baselinePax,
@@ -449,7 +465,7 @@ function getStationDiurnalBaseline(stationName: string, hour: number): number {
         isPeak
       };
     });
-  }, [peakNum, simulation.startTime, simulation.duration, cleanStationName, thresholdPax, dbHourlyBaselines]);
+  }, [peakNum, simulation.startTime, simulation.duration, simulation.eventHeadcount, simulation.trainHeadway, cleanStationName, thresholdPax, dbHourlyBaselines]);
 
   /* Dynamic Y-Domain & Wheel Pan for Expanded View (Scaled to Passenger Volume with 15% Headroom) */
   const fullCeiling = useMemo(() => {
@@ -558,13 +574,6 @@ function getStationDiurnalBaseline(stationName: string, hour: number): number {
   }, [isExpanded, expandedZoomFactor, expandedSpan, shiftSimXForward, shiftSimXBackward]);
 
   const triggerTimeStr = simulation.startTime || '15:00';
-
-  const handleAcknowledge = () => {
-    toast.info('Report Acknowledged', {
-      description: 'Logged to operations record.',
-    });
-    onClose();
-  };
 
   /* Sleek & Professional Executive Simulation PDF Generator */
   const handleExportPDF = () => {
@@ -1131,10 +1140,10 @@ function getStationDiurnalBaseline(stationName: string, hour: number): number {
             <div className="flex items-center gap-3">
               <Button
                 variant="outline"
-                onClick={handleAcknowledge}
-                className="border-[#4B0082] text-[#4B0082] hover:bg-[#4B0082] hover:text-white px-6 py-2 h-auto text-sm tracking-wide"
+                onClick={onClose}
+                className="border-gray-200 text-gray-700 hover:bg-gray-100 hover:text-gray-900 px-6 py-2 h-auto text-sm tracking-wide cursor-pointer"
               >
-                Acknowledge
+                Close
               </Button>
             </div>
             <button
