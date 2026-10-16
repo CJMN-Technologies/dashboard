@@ -1,9 +1,10 @@
-import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback, memo } from 'react';
+import { createPortal } from 'react-dom';
 import {
   XAxis, YAxis, CartesianGrid, Tooltip, Legend,
   ResponsiveContainer, Area, AreaChart, ReferenceLine,
 } from 'recharts';
-import { Calendar, TrendingUp, Maximize2, ZoomIn, ZoomOut, X, MapPin, Clock, Filter, RotateCcw } from 'lucide-react';
+import { Calendar, TrendingUp, Maximize2, ZoomIn, ZoomOut, X, MapPin, Clock, Filter, RotateCcw, ChevronLeft, ChevronRight } from 'lucide-react';
 import { supabase } from '../../../backend/supabase';
 
 import { generateDenseData, TimePoint } from './denseGenerator';
@@ -206,8 +207,8 @@ const getHorizonDateLabel = (index: number) => {
 
 
 
-/* ── Custom tooltip ── */
-function CustomTooltip({ active, payload, label, maxCapacity }: any) {
+/* ── Custom tooltip (Memoized for high-FPS hover performance) ── */
+const CustomTooltip = memo(function CustomTooltip({ active, payload, label, maxCapacity }: any) {
   if (!active || !payload || !payload.length) return null;
   
   const baselineValue = payload.find((p: any) => p.dataKey === 'baseline')?.value || 0;
@@ -227,6 +228,7 @@ function CustomTooltip({ active, payload, label, maxCapacity }: any) {
         boxShadow: '0 4px 6px -1px rgba(0,0,0,0.12)',
         padding: '10px 14px',
         minWidth: '210px',
+        pointerEvents: 'none',
       }}
     >
       <p style={{ color: '#374051', fontWeight: 700, marginBottom: 6 }}>{label}</p>
@@ -268,7 +270,7 @@ function CustomTooltip({ active, payload, label, maxCapacity }: any) {
       </div>
     </div>
   );
-}
+});
 
 /* ── Custom legend renderer ── */
 function CustomLegend({ payload }: any) {
@@ -299,14 +301,19 @@ function CustomLegend({ payload }: any) {
 
 export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) {
   const [sliderIndex, setSliderIndex] = useState<number>(0);
-  const [zoomFactor, setZoomFactor] = useState<number>(3.5);
+  const [expandedZoomFactor, setExpandedZoomFactor] = useState<number>(1.0);
+  const [expandedYOffset, setExpandedYOffset] = useState<number>(0);
   const [isExpandedModalOpen, setIsExpandedModalOpen] = useState<boolean>(false);
+  const [modalMounted, setModalMounted] = useState<boolean>(false);
   const [dbEventsMap, setDbEventsMap] = useState<Record<number, { time?: string; event: string; sources: string[] }[]>>({});
   const [selectedStation, setSelectedStation] = useState<string>('ALL');
   const [timeFilter, setTimeFilter] = useState<string>('ALL');
   const [startHour, setStartHour] = useState<string>('05:00');
   const [endHour, setEndHour] = useState<string>('22:00');
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+
+  const mainChartRef = useRef<HTMLDivElement>(null);
+  const modalChartRef = useRef<HTMLDivElement>(null);
 
   // Cache raw database rows per horizon for 0ms instantaneous station & granularity filtering
   const rawDbRowsRef = useRef<Record<number, any[]>>({});
@@ -802,6 +809,11 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
     setActiveData(processed);
   }, [selectedStation, timeFilter, startHour, endHour, sliderIndex]);
 
+  useEffect(() => {
+    setExpandedZoomFactor(1.0);
+    setExpandedYOffset(0);
+  }, [sliderIndex, selectedStation, timeFilter]);
+
   // Stable preloader / background synchronization routine (Decoupled from UI filter re-renders)
   const fetchAllForecastData = useCallback(async () => {
     try {
@@ -908,7 +920,6 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
 
   // One-time Consolidated Boot Pre-loader & Standing Multi-Schema Realtime Listener
   useEffect(() => {
-    setZoomFactor(3.5);
     fetchAllForecastData();
 
     // Standing Realtime listener across Analytics, external, and gcs schemas with debounced silent refresh
@@ -934,35 +945,56 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
     };
   }, [fetchAllForecastData, fetchDbEvents]);
 
-  const activeTicks    = activeData.filter(d => d.tickLabel).map(d => d.time);
+  const activeTicks    = useMemo(() => activeData.filter(d => d.tickLabel).map(d => d.time), [activeData]);
+  const tickLabelMap   = useMemo(() => {
+    const map = new Map<string, string>();
+    activeData.forEach(d => {
+      if (d.tickLabel) map.set(d.time, d.tickLabel);
+    });
+    return map;
+  }, [activeData]);
   const [yMin, yMax]   = Y_DOMAINS[sliderIndex];
   const refCap         = getDynamicRefCapacity(sliderIndex, selectedStation, timeFilter);
   // Notable Events across ALL horizons strictly use REAL database events only (zero hardcoded fallback)
   const activeEvents   = dbEventsMap[sliderIndex] || [];
 
-  /* ── Calculate Dynamic Y Domain based on Continuous Zoom Factor (1.0x - 10.0x) ── */
-  const getYDomain = (): [number, number] => {
-    if (activeData.length === 0) return [yMin, yMax];
+  /* ── Optimal Fitting Max Y-Value (Accentuates Natural Curves Without Compression) ── */
+  const fullCeiling = useMemo(() => {
+    if (activeData.length === 0) return yMax;
     const allValues = activeData.flatMap(d => [d.baseline || 0, d.predicted || 0]).filter(v => v > 0);
-    if (allValues.length === 0) return [yMin, yMax];
+    if (allValues.length === 0) return yMax;
 
-    const minVal = Math.min(...allValues);
-    const maxVal = Math.max(...allValues);
-    const delta  = Math.max(50, maxVal - minVal);
+    const maxDataVal = Math.max(...allValues);
+    const capVal = refCap?.value || 0;
 
-    if (zoomFactor <= 1.0) {
-      return [0, Math.ceil(maxVal * 1.05)];
-    }
+    // If capacity line is within reasonable proximity of data (< 1.35x), include it with padding.
+    // Otherwise, scale strictly to the data peak with 15% headroom so the curve fills 85% of chart height.
+    const effectivePeak = (capVal > 0 && capVal <= maxDataVal * 1.35)
+      ? Math.max(maxDataVal, capVal)
+      : maxDataVal;
 
-    const zoomRatio = Math.min(1.0, (zoomFactor - 1.0) / 9.0);
-    const tightMin  = Math.max(0, minVal - delta * 0.08);
-    const tightMax  = Math.ceil(maxVal + delta * 0.08);
+    const target = effectivePeak * 1.15;
+    if (target <= 1000) return Math.ceil(target / 100) * 100;
+    if (target <= 5000) return Math.ceil(target / 250) * 250;
+    if (target <= 20000) return Math.ceil(target / 1000) * 1000;
+    if (target <= 100000) return Math.ceil(target / 5000) * 5000;
+    return Math.ceil(target / 25000) * 25000;
+  }, [activeData, yMax, refCap]);
 
-    const currentMin = Math.floor(tightMin * zoomRatio);
-    const fullMax    = Math.ceil(maxVal * 1.05);
-    const currentMax = Math.ceil(fullMax - (fullMax - tightMax) * zoomRatio);
+  // Main dashboard card timeline is permanently at standard 1.0x fitting view
+  const mainYDomain: [number, number] = [0, fullCeiling];
 
-    return [currentMin, currentMax];
+  // Moderate 1.0x - 2.0x Dynamic Y-Domain for Expanded View
+  const expandedSpan = Math.max(10, Math.round(fullCeiling / expandedZoomFactor));
+  const expandedYDomain: [number, number] = [
+    expandedYOffset,
+    Math.min(fullCeiling, expandedYOffset + expandedSpan)
+  ];
+
+  const formatPaxBadge = (val: number) => {
+    if (val >= 1_000_000) return `${(val / 1_000_000).toFixed(1)}M`;
+    if (val >= 1_000) return `${(val / 1_000).toFixed(1)}k`;
+    return String(Math.round(val));
   };
 
   /* ── Calculate Peak Headroom & Surge Metrics for Header ── */
@@ -975,6 +1007,154 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
   const surgePercentShift = peakBaseline > 0 ? ((totalSurgeShift / peakBaseline) * 100).toFixed(1) : '0.0';
   const isSurgeActive = totalSurgeShift > 0;
   const isReductionActive = totalSurgeShift < 0;
+
+  const handleExpandedZoomChange = (newZoom: number) => {
+    setExpandedZoomFactor(newZoom);
+    // Always keep Y-axis baseline anchored at 0 so full-day curves (05:00 to 22:00) never plunge below the floor or get cut off
+    setExpandedYOffset(0);
+  };
+
+  /* ── Dynamic X-Axis Movement & Horizontal Scroll Wheel Handlers ── */
+  const currentStartNum = parseInt(startHour.split(':')[0], 10);
+  const currentEndNum = parseInt(endHour.split(':')[0], 10);
+  const activeXSpan = Math.max(1, currentEndNum - currentStartNum);
+
+  const shiftXForward = useCallback(() => {
+    if (sliderIndex === 0) {
+      const sH = parseInt(startHour.split(':')[0], 10);
+      const eH = parseInt(endHour.split(':')[0], 10);
+      const span = Math.max(1, eH - sH);
+      if (span >= 17) {
+        setStartHour('09:00');
+        setEndHour('17:00');
+        return;
+      }
+      if (eH < 22) {
+        const nextEnd = Math.min(22, eH + 1);
+        const nextStart = Math.max(5, nextEnd - span);
+        setStartHour(`${String(nextStart).padStart(2, '0')}:00`);
+        setEndHour(`${String(nextEnd).padStart(2, '0')}:00`);
+      }
+    } else if (sliderIndex === 1) {
+      const days = ['ALL', 'DRILL_MON', 'DRILL_TUE', 'DRILL_WED', 'DRILL_THU', 'DRILL_FRI', 'DRILL_SAT', 'DRILL_SUN'];
+      const curIdx = days.indexOf(timeFilter);
+      if (curIdx < days.length - 1) {
+        setTimeFilter(days[curIdx + 1]);
+      }
+    } else {
+      const months = ['ALL', 'MONTH_1', 'MONTH_2', 'MONTH_3', 'MONTH_4', 'MONTH_5', 'MONTH_6', 'MONTH_7', 'MONTH_8', 'MONTH_9', 'MONTH_10', 'MONTH_11', 'MONTH_12'];
+      const curIdx = months.indexOf(timeFilter);
+      if (curIdx !== -1 && curIdx < months.length - 1) {
+        setTimeFilter(months[curIdx + 1]);
+      }
+    }
+  }, [sliderIndex, startHour, endHour, timeFilter]);
+
+  const shiftXBackward = useCallback(() => {
+    if (sliderIndex === 0) {
+      const sH = parseInt(startHour.split(':')[0], 10);
+      const eH = parseInt(endHour.split(':')[0], 10);
+      const span = Math.max(1, eH - sH);
+      if (span >= 17) {
+        setStartHour('05:00');
+        setEndHour('13:00');
+        return;
+      }
+      if (sH > 5) {
+        const nextStart = Math.max(5, sH - 1);
+        const nextEnd = Math.min(22, nextStart + span);
+        setStartHour(`${String(nextStart).padStart(2, '0')}:00`);
+        setEndHour(`${String(nextEnd).padStart(2, '0')}:00`);
+      }
+    } else if (sliderIndex === 1) {
+      const days = ['ALL', 'DRILL_MON', 'DRILL_TUE', 'DRILL_WED', 'DRILL_THU', 'DRILL_FRI', 'DRILL_SAT', 'DRILL_SUN'];
+      const curIdx = days.indexOf(timeFilter);
+      if (curIdx > 0) {
+        setTimeFilter(days[curIdx - 1]);
+      }
+    } else {
+      const months = ['ALL', 'MONTH_1', 'MONTH_2', 'MONTH_3', 'MONTH_4', 'MONTH_5', 'MONTH_6', 'MONTH_7', 'MONTH_8', 'MONTH_9', 'MONTH_10', 'MONTH_11', 'MONTH_12'];
+      const curIdx = months.indexOf(timeFilter);
+      if (curIdx > 0) {
+        setTimeFilter(months[curIdx - 1]);
+      }
+    }
+  }, [sliderIndex, startHour, endHour, timeFilter]);
+
+  const setXSpanPreset = useCallback((span: number) => {
+    if (span >= 17) {
+      setStartHour('05:00');
+      setEndHour('22:00');
+      return;
+    }
+    const sH = parseInt(startHour.split(':')[0], 10);
+    const eH = parseInt(endHour.split(':')[0], 10);
+    const mid = Math.round((sH + eH) / 2);
+    const half = Math.floor(span / 2);
+    const newStart = Math.max(5, Math.min(22 - span, mid - half));
+    const newEnd = Math.min(22, newStart + span);
+    setStartHour(`${String(newStart).padStart(2, '0')}:00`);
+    setEndHour(`${String(newEnd).padStart(2, '0')}:00`);
+  }, [startHour, endHour]);
+
+  const handleXSliderChange = useCallback((newStart: number) => {
+    const sH = parseInt(startHour.split(':')[0], 10);
+    const eH = parseInt(endHour.split(':')[0], 10);
+    const span = (eH - sH >= 17) ? 8 : Math.max(1, eH - sH);
+    const clampedStart = Math.max(5, Math.min(22 - span, newStart));
+    const clampedEnd = Math.min(22, clampedStart + span);
+    setStartHour(`${String(clampedStart).padStart(2, '0')}:00`);
+    setEndHour(`${String(clampedEnd).padStart(2, '0')}:00`);
+  }, [startHour, endHour]);
+
+  useEffect(() => {
+    const el = modalChartRef.current;
+    if (!el || !isExpandedModalOpen) return;
+
+    const onWheel = (e: WheelEvent) => {
+      // Horizontal wheel or Shift+wheel: pan X-axis time window dynamically
+      const isHorizontal = Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey;
+      if (isHorizontal) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.deltaX > 0 || (e.shiftKey && e.deltaY > 0)) {
+          shiftXForward();
+        } else if (e.deltaX < 0 || (e.shiftKey && e.deltaY < 0)) {
+          shiftXBackward();
+        }
+        return;
+      }
+
+      // Vertical wheel: Pan Y-axis if zoomed
+      if (expandedZoomFactor <= 1.0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const step = Math.max(50, Math.round(fullCeiling * 0.04));
+      if (e.deltaY < 0) {
+        setExpandedYOffset(prev => Math.min(fullCeiling - expandedSpan, prev + step));
+      } else if (e.deltaY > 0) {
+        setExpandedYOffset(prev => Math.max(0, prev - step));
+      }
+    };
+
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => {
+      el.removeEventListener('wheel', onWheel);
+    };
+  }, [isExpandedModalOpen, expandedZoomFactor, fullCeiling, expandedSpan, shiftXForward, shiftXBackward]);
+
+  // Ensure Recharts calculates dimensions cleanly when modal opens via portal
+  useEffect(() => {
+    if (isExpandedModalOpen) {
+      setModalMounted(true);
+      const timer = setTimeout(() => {
+        window.dispatchEvent(new Event('resize'));
+      }, 50);
+      return () => clearTimeout(timer);
+    } else {
+      setModalMounted(false);
+    }
+  }, [isExpandedModalOpen]);
 
   return (
     <div className="h-full bg-white rounded-lg border border-[#F2F2F2] p-5 flex flex-col shadow-[0_8px_30px_rgba(0,0,0,0.06)] predictive-dashboard-content passenger-volume-forecast-card">
@@ -993,37 +1173,42 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          <div className={`flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-semibold ${
+          <div className={`h-7 inline-flex items-center gap-1.5 px-2.5 rounded-md border text-[11px] font-semibold w-auto shrink-0 whitespace-nowrap shadow-xs ${
             isSurgeActive ? 'bg-amber-50 border-amber-200 text-amber-800' :
             isReductionActive ? 'bg-blue-50 border-blue-200 text-blue-800' :
-            'bg-slate-50 border-slate-200 text-slate-500'
+            'bg-slate-50 border-slate-200 text-slate-600'
           }`}>
-            <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{
+            <span className="w-2 h-2 rounded-full shrink-0" style={{
               backgroundColor: isSurgeActive ? '#F59E0B' : isReductionActive ? '#3B82F6' : '#94A3B8'
             }} />
-            {isSurgeActive ? `+${surgePercentShift}% Surge` :
-             isReductionActive ? `${surgePercentShift}% Drop` : 'Baseline'}
+            <span>
+              {isSurgeActive ? `+${surgePercentShift}% Surge` :
+               isReductionActive ? `${surgePercentShift}% Drop` : 'Baseline'}
+            </span>
           </div>
 
-          <div className={`flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-semibold ${isPeakBreach ? 'bg-red-50 border-red-200 text-red-700' : 'bg-green-50 border-green-200 text-green-700'}`}>
-            <span className="text-[9px] font-medium opacity-70">Headroom</span>
-            <span>{isPeakBreach ? '-' : '+'}{Math.abs(peakHeadroom).toLocaleString()}</span>
+          <div className={`h-7 inline-flex items-center gap-1.5 px-2.5 rounded-md border text-[11px] font-semibold w-auto shrink-0 whitespace-nowrap shadow-xs ${isPeakBreach ? 'bg-red-50 border-red-200 text-red-700' : 'bg-green-50 border-green-200 text-green-700'}`}>
+            <span className="text-[10px] font-medium opacity-75">Headroom</span>
+            <span className="font-bold">{isPeakBreach ? '-' : '+'}{Math.abs(peakHeadroom).toLocaleString()}</span>
           </div>
 
-          <div className="flex items-center gap-1.5 bg-purple-50/60 border border-purple-200/60 px-2 py-0.5 rounded">
-            <ZoomIn className="w-3 h-3 text-[#4B0082] shrink-0" />
-            <input type="range" min="1.0" max="10.0" step="0.5" value={zoomFactor}
-              onChange={(e) => setZoomFactor(parseFloat(e.target.value))}
-              className="w-16 accent-[#4B0082] cursor-pointer h-1 bg-purple-200 rounded" title="Y-axis zoom" />
-            <span className="text-[10px] font-mono font-bold text-[#4B0082] min-w-[28px]">{zoomFactor.toFixed(1)}x</span>
-          </div>
-
-          <button onClick={() => setIsExpandedModalOpen(true)}
-            className="flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-[#4B0082] text-white hover:bg-[#3b0066] transition-colors cursor-pointer">
-            <Maximize2 className="w-3 h-3" /><span>Expand</span>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setExpandedZoomFactor(1.0);
+              setExpandedYOffset(0);
+              setIsExpandedModalOpen(true);
+            }}
+            className="h-7 inline-flex items-center gap-1.5 px-2.5 rounded-md text-[11px] font-bold bg-[#4B0082] text-white hover:bg-[#3b0066] active:scale-95 transition-all cursor-pointer shadow-xs w-auto shrink-0 whitespace-nowrap"
+            title="Open high-resolution expanded view"
+          >
+            <Maximize2 className="w-3.5 h-3.5 shrink-0" />
+            <span>Expand View</span>
           </button>
 
-          <span className="text-[10px] text-[#4B0082] bg-purple-50 border border-purple-200 rounded px-2 py-0.5 uppercase tracking-widest font-bold">
+          <span className="h-7 inline-flex items-center px-2.5 text-[11px] text-[#4B0082] bg-purple-50 border border-purple-200 rounded-md uppercase tracking-wider font-bold w-auto shrink-0 whitespace-nowrap shadow-xs">
             {SLIDER_MARKS[sliderIndex]}
           </span>
         </div>
@@ -1125,14 +1310,28 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
         </div>
       </div>
 
-      {/* ── Chart area ── */}
-      <div className="relative w-full flex-1 min-h-0" style={{ minHeight: '220px', maxHeight: '290px' }}>
-        <ResponsiveContainer width="100%" height="100%">
-          <AreaChart
-            key={`chart-${sliderIndex}-${zoomFactor}`}
-            data={activeData}
-            margin={{ top: 8, right: 24, left: 0, bottom: 0 }}
-          >
+      {/* ── Chart area with Dynamic Y-Domain & Native Mouse Wheel Pan ── */}
+      <div
+        ref={mainChartRef}
+        className="relative w-full flex-1 min-h-[380px] rounded-lg border border-slate-100 bg-slate-50/20 pr-1.5 overflow-hidden"
+        style={{
+          minHeight: '380px',
+          height: '400px',
+        }}
+      >
+        <div
+          style={{
+            height: '100%',
+            minHeight: '380px',
+            width: '100%',
+          }}
+        >
+          <ResponsiveContainer width="100%" height="100%">
+            <AreaChart
+              key={`chart-${sliderIndex}`}
+              data={activeData}
+              margin={{ top: 12, right: 24, left: 0, bottom: 0 }}
+            >
             <defs key="defs">
               <linearGradient id="baselineGradient-unique" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="5%"  stopColor={HISTORICAL_FILL} stopOpacity={0.25} />
@@ -1152,18 +1351,15 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
               stroke="#d1d5db"
               tick={{ fill: '#94a3b8', fontSize: sliderIndex === 0 && activeTicks.length > 12 ? 9 : 10 }}
               ticks={activeTicks}
-              tickFormatter={(val: string) => {
-                 const d = activeData.find(dt => dt.time === val);
-                 return d?.tickLabel || val;
-              }}
+              tickFormatter={(val: string) => tickLabelMap.get(val) || val}
               interval={0}
             />
 
             <YAxis
-              key={`y-axis-${sliderIndex}-${zoomFactor}`}
+              key={`y-axis-${sliderIndex}`}
               stroke="#d1d5db"
               tick={{ fill: '#94a3b8', fontSize: 10 }}
-              domain={getYDomain()}
+              domain={mainYDomain}
               allowDataOverflow={true}
               tickCount={6}
               tickFormatter={(v: number) =>
@@ -1171,7 +1367,7 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
                   ? `${(v / 1_000_000).toFixed(1)}M`
                   : v >= 1_000
                   ? `${(v / 1_000).toFixed(0)}k`
-                  : String(v)
+                  : String(Math.round(v))
               }
             />
 
@@ -1179,6 +1375,8 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
               key="tooltip"
               content={<CustomTooltip maxCapacity={refCap.value} />}
               cursor={{ stroke: '#4B0082', strokeWidth: 1, strokeDasharray: '4 4' }}
+              isAnimationActive={false}
+              animationDuration={0}
             />
 
             <Legend
@@ -1198,7 +1396,7 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
                 stroke="#ef4444"
                 strokeDasharray="4 4"
                 strokeWidth={1.5}
-                ifOverflow="extendDomain"
+                ifOverflow="hidden"
               />
             )}
 
@@ -1226,6 +1424,7 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
             />
           </AreaChart>
         </ResponsiveContainer>
+        </div>
 
         {simulationTime && (
           <div className="absolute top-4 left-1/2 -translate-x-1/2 pointer-events-none">
@@ -1355,23 +1554,32 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
       </div>
 
       {/* ── Expanded Fullscreen Modal ── */}
-      {isExpandedModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-6 font-['Inter']">
-          <div className="bg-white rounded-2xl border border-gray-200 w-full max-w-6xl max-h-[90vh] flex flex-col p-6 shadow-2xl overflow-hidden relative">
+      {isExpandedModalOpen && typeof document !== 'undefined' && createPortal(
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6 font-['Inter']"
+          style={{ backgroundColor: 'rgba(0,12,36,0.75)', backdropFilter: 'blur(4px)' }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsExpandedModalOpen(false);
+          }}
+        >
+          <div
+            className="bg-white rounded-2xl border border-gray-200 w-full max-w-6xl max-h-[92vh] flex flex-col p-6 shadow-2xl overflow-hidden relative"
+            onClick={(e) => e.stopPropagation()}
+          >
             
             {/* Modal Header */}
             <div className="flex items-center justify-between border-b border-gray-100 pb-4 mb-4 shrink-0">
               <div className="flex items-center gap-3">
                 <TrendingUp className="w-6 h-6 text-[#4B0082]" />
                 <div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2.5">
                     <h3 className="text-lg font-bold text-gray-900">Expanded Passenger Volume Forecast</h3>
                     <div className="flex items-center gap-1.5 bg-purple-50 border border-purple-200 text-[#4B0082] px-2.5 py-0.5 rounded-md shadow-sm">
                       <Calendar className="w-3.5 h-3.5 text-[#4B0082]" />
                       <span className="text-xs font-bold">{getHorizonDateLabel(sliderIndex)}</span>
                     </div>
                   </div>
-                  <p className="text-xs text-gray-500">High-resolution baseline vs. predicted volume inspection ({SLIDER_MARKS[sliderIndex]})</p>
+                  <p className="text-xs text-gray-500 mt-2">High-resolution baseline vs. predicted volume inspection ({SLIDER_MARKS[sliderIndex]})</p>
                 </div>
               </div>
 
@@ -1382,19 +1590,25 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
                   <input
                     type="range"
                     min="1.0"
-                    max="10.0"
-                    step="0.5"
-                    value={zoomFactor}
-                    onChange={(e) => setZoomFactor(parseFloat(e.target.value))}
+                    max="2.0"
+                    step="0.1"
+                    value={expandedZoomFactor}
+                    onChange={(e) => handleExpandedZoomChange(parseFloat(e.target.value))}
                     className="w-28 accent-[#4B0082] cursor-pointer h-1.5 bg-purple-200 rounded-lg"
-                    title="Drag to zoom into volume curve deltas"
+                    title="Drag slider to dynamically magnify Y-axis curve values (1.0x to 2.0x)"
                   />
                   <span className="text-xs font-mono font-bold text-[#4B0082] min-w-[32px]">
-                    {zoomFactor.toFixed(1)}x
+                    {expandedZoomFactor.toFixed(1)}x
                   </span>
+                  {expandedZoomFactor > 1.0 && (
+                    <span className="text-[10px] font-mono font-bold text-purple-700 bg-purple-100 border border-purple-200 px-1.5 py-0.5 rounded shadow-xs" title="Currently visible Y-axis volume range">
+                      {formatPaxBadge(expandedYOffset)}–{formatPaxBadge(expandedYOffset + expandedSpan)}
+                    </span>
+                  )}
                 </div>
 
                 <button
+                  type="button"
                   onClick={() => setIsExpandedModalOpen(false)}
                   className="p-2 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 transition-colors cursor-pointer"
                   title="Close Expanded View"
@@ -1513,14 +1727,30 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
               </div>
             </div>
 
-            {/* Modal High-Resolution Chart */}
-            <div className="flex-1 min-h-0 w-full relative">
-              <ResponsiveContainer width="100%" height={450}>
-                <AreaChart
-                  key={`chart-expanded-${sliderIndex}-${zoomFactor}`}
-                  data={activeData}
-                  margin={{ top: 20, right: 30, left: 10, bottom: 0 }}
-                >
+            {/* Modal High-Resolution Chart with Dynamic Y-Domain & Native Mouse Wheel Pan */}
+            <div
+              ref={modalChartRef}
+              className="w-full rounded-xl border border-slate-200 bg-slate-50/30 p-2 pr-2 overflow-hidden"
+              style={{
+                height: '470px',
+                minHeight: '470px',
+              }}
+              title={expandedZoomFactor > 1.0 ? "Scroll mouse wheel over chart to pan between Upper Peaks and Baseline" : undefined}
+            >
+              <div
+                style={{
+                  height: '450px',
+                  minHeight: '450px',
+                  width: '100%',
+                  position: 'relative',
+                }}
+              >
+                <ResponsiveContainer width="100%" height={450} minWidth={250} minHeight={400} debounce={30}>
+                  <AreaChart
+                    key={`chart-expanded-${sliderIndex}-${expandedZoomFactor}-${expandedYOffset}-${modalMounted ? 'ready' : 'init'}`}
+                    data={activeData}
+                    margin={{ top: 20, right: 30, left: 10, bottom: 0 }}
+                  >
                   <defs>
                     <linearGradient id="baselineGradient-modal" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="5%"  stopColor={HISTORICAL_FILL} stopOpacity={0.25} />
@@ -1540,18 +1770,15 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
                     stroke="#6b7280"
                     style={{ fontSize: '11px', fontFamily: 'system-ui, -apple-system, sans-serif' }}
                     ticks={activeTicks}
-                    tickFormatter={(val: string) => {
-                       const d = activeData.find(dt => dt.time === val);
-                       return d?.tickLabel || val;
-                    }}
+                    tickFormatter={(val: string) => tickLabelMap.get(val) || val}
                     interval={0}
                   />
 
                   <YAxis
-                    key={`y-axis-modal-${sliderIndex}-${zoomFactor}`}
+                    key={`y-axis-modal-${sliderIndex}-${expandedZoomFactor}-${expandedYOffset}`}
                     stroke="#6b7280"
                     style={{ fontSize: '12px' }}
-                    domain={getYDomain()}
+                    domain={expandedYDomain}
                     allowDataOverflow={true}
                     tickCount={10}
                     tickFormatter={(v: number) =>
@@ -1559,11 +1786,16 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
                         ? `${(v / 1_000_000).toFixed(2)}M`
                         : v >= 1_000
                         ? `${(v / 1_000).toFixed(0)}k`
-                        : String(v)
+                        : String(Math.round(v))
                     }
                   />
 
-                  <Tooltip content={<CustomTooltip maxCapacity={refCap.value} />} cursor={{ stroke: '#4B0082', strokeWidth: 1.5, strokeDasharray: '4 4' }} />
+                  <Tooltip
+                    content={<CustomTooltip maxCapacity={refCap.value} />}
+                    cursor={{ stroke: '#4B0082', strokeWidth: 1.5, strokeDasharray: '4 4' }}
+                    isAnimationActive={false}
+                    animationDuration={0}
+                  />
 
                   <Legend
                     content={<CustomLegend />}
@@ -1581,7 +1813,7 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
                       stroke="#ef4444"
                       strokeDasharray="4 4"
                       strokeWidth={1.5}
-                      ifOverflow="extendDomain"
+                      ifOverflow="hidden"
                     />
                   )}
 
@@ -1607,10 +1839,119 @@ export function PredictiveTimeline({ simulationTime }: PredictiveTimelineProps) 
                   />
                 </AreaChart>
               </ResponsiveContainer>
+              </div>
+            </div>
+
+            {/* ── High-Visibility Horizontal Scroll Wheel & Dynamic Timeline Scrubber ── */}
+            <div
+              className="mt-3.5 px-4 py-2.5 bg-slate-50/80 border border-slate-200 rounded-xl flex items-center justify-between gap-3.5 flex-wrap shrink-0 select-none shadow-xs"
+              onWheel={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (e.deltaY > 0 || e.deltaX > 0) {
+                  shiftXForward();
+                } else if (e.deltaY < 0 || e.deltaX < 0) {
+                  shiftXBackward();
+                }
+              }}
+              title="Roll mouse wheel here (or scroll horizontally on chart) to dynamically move the X-axis time window"
+            >
+              <div className="flex items-center gap-2">
+                <Clock className="w-4 h-4 text-[#4B0082] shrink-0" />
+                <span className="text-xs font-semibold text-slate-700">X-Axis Timeline:</span>
+                <span className="text-xs font-mono font-bold text-[#4B0082] bg-purple-50 border border-purple-200 px-2.5 py-1 rounded-md shadow-xs timeline-scrubber-badge">
+                  {sliderIndex === 0 ? (
+                    activeXSpan >= 17 ? 'Full Day (05:00 – 22:00)' : `${startHour} – ${endHour} (${activeXSpan}h Focus)`
+                  ) : sliderIndex === 1 ? (
+                    timeFilter === 'ALL' ? 'Full Week' : timeFilter.replace('DRILL_', '')
+                  ) : (
+                    timeFilter === 'ALL' ? 'Full Horizon' : timeFilter.replace('MONTH_', 'Month ')
+                  )}
+                </span>
+              </div>
+
+              {/* Center Scroll Wheel Track with High-Contrast Step Buttons & Range Slider */}
+              <div className="flex-1 min-w-[260px] max-w-[500px] flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={shiftXBackward}
+                  disabled={sliderIndex === 0 ? (activeXSpan >= 17 || currentStartNum <= 5) : false}
+                  className="w-8 h-8 rounded-lg timeline-scrubber-btn flex items-center justify-center font-bold transition-all cursor-pointer shrink-0"
+                  title="Scroll Earlier (◀ or roll wheel left)"
+                >
+                  <ChevronLeft className="w-4 h-4 stroke-[2.5]" />
+                </button>
+
+                {sliderIndex === 0 ? (
+                  <div className="flex-1 flex items-center gap-2">
+                    <span className="text-xs font-bold text-slate-800 font-mono bg-white border border-slate-300 px-2 py-0.5 rounded shadow-xs timeline-scrubber-badge">
+                      05:00
+                    </span>
+                    <input
+                      type="range"
+                      min={5}
+                      max={Math.max(5, 22 - (activeXSpan >= 17 ? 8 : activeXSpan))}
+                      value={currentStartNum}
+                      onChange={(e) => handleXSliderChange(parseInt(e.target.value, 10))}
+                      className="timeline-scrubber-slider flex-1"
+                      title="Drag horizontal slider or roll mouse wheel to dynamically move X-axis hours"
+                    />
+                    <span className="text-xs font-bold text-slate-800 font-mono bg-white border border-slate-300 px-2 py-0.5 rounded shadow-xs timeline-scrubber-badge">
+                      22:00
+                    </span>
+                  </div>
+                ) : (
+                  <div className="flex-1 text-center">
+                    <span className="text-xs font-bold text-slate-600">
+                      Use wheel or buttons to cycle through days &amp; months
+                    </span>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={shiftXForward}
+                  disabled={sliderIndex === 0 ? (activeXSpan >= 17 || currentEndNum >= 22) : false}
+                  className="w-8 h-8 rounded-lg timeline-scrubber-btn flex items-center justify-center font-bold transition-all cursor-pointer shrink-0"
+                  title="Scroll Later (▶ or roll wheel right)"
+                >
+                  <ChevronRight className="w-4 h-4 stroke-[2.5]" />
+                </button>
+              </div>
+
+              {/* Right Presets (for 24h) */}
+              {sliderIndex === 0 && (
+                <div className="bg-slate-100 p-0.5 rounded-lg border border-slate-200 inline-flex items-center gap-0.5">
+                  {[
+                    { label: 'Full', span: 17 },
+                    { label: '10h', span: 10 },
+                    { label: '6h', span: 6 },
+                    { label: '4h', span: 4 },
+                  ].map(p => {
+                    const isActive = p.span === 17 ? (activeXSpan >= 17 && currentStartNum === 5) : activeXSpan === p.span;
+                    return (
+                      <button
+                        key={p.label}
+                        type="button"
+                        onClick={() => setXSpanPreset(p.span)}
+                        className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+                          isActive
+                            ? 'bg-[#4B0082] text-white shadow-xs'
+                            : 'text-slate-600 hover:text-[#4B0082] hover:bg-white/80'
+                        }`}
+                        title={`Set visible X-axis window to ${p.span} hours`}
+                      >
+                        {p.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
     </div>

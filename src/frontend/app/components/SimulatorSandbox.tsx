@@ -190,6 +190,24 @@ function SimExecPipeline({
   );
 }
 
+/* ── Official Station Platform Capacities (Analytics.prescriptive_station_capacities) ── */
+export const OFFICIAL_STATION_CAPACITIES: Record<string, number> = {
+  'Recto': 3000,
+  'Legarda': 1500,
+  'Pureza': 1800,
+  'V. Mapa': 1800,
+  'J. Ruiz': 1200,
+  'Gilmore': 1500,
+  'Betty Go-Belmonte': 1200,
+  'Araneta Center-Cubao': 2500,
+  'Araneta Center Cubao': 2500,
+  'Anonas': 1500,
+  'Katipunan': 2000,
+  'Santolan': 1800,
+  'Marikina-Pasig': 1800,
+  'Antipolo': 2200,
+};
+
 /* ── Seed data ──────────────────────────────────────────────── */
 const SEED_SIMULATIONS: SimulationResult[] = [];
 
@@ -411,17 +429,10 @@ export function SimulatorSandbox() {
       .order('executed_at', { ascending: false });
 
     if (!error && data && data.length > 0) {
-      const stationThresholdMap: Record<string, number> = {
-        'Recto': 1200, 'Legarda': 400, 'Pureza': 400, 'V. Mapa': 400, 'J. Ruiz': 400,
-        'Gilmore': 400, 'Betty Go-Belmonte': 400, 'Araneta Center-Cubao': 1500,
-        'Araneta Center Cubao': 1500, 'Anonas': 450, 'Katipunan': 500, 'Santolan': 500,
-        'Marikina-Pasig': 500, 'Antipolo': 600
-      };
-
       const mapped: SimulationResult[] = data.map((row: any) => {
         const d = new Date(row.executed_at || Date.now());
         const cleanStation = (row.station_name || '').replace(' Station', '').trim();
-        const threshold = stationThresholdMap[cleanStation] || 1200;
+        const threshold = OFFICIAL_STATION_CAPACITIES[cleanStation] || 1500;
 
         let peakVal: number;
         if (row.simulated_peak_volume !== null && row.simulated_peak_volume !== undefined) {
@@ -530,25 +541,56 @@ export function SimulatorSandbox() {
     }
   }, [incidentType, selectedStations]);
 
-  /* Feature 5: Fetch historical baseline for selected date + station + hour */
+  /* Feature 5: Fetch historical baseline for selected date + station + hour (with half-hour interpolation) */
   const fetchHistoricalBaseline = async (stationName: string, date: string, hour: string): Promise<number | null> => {
-    const d = new Date(date);
-    // JS getDay: 0=Sun, convert to 1=Mon...7=Sun to match DB
-    const jsDay = d.getDay();
-    const dayOfWeek = jsDay === 0 ? 7 : jsDay;
-    const hourPeriod = hour.substring(0, 5);
-    const cleanStation = stationName.replace(' Station', '').trim();
-    const { data } = await supabase
-      .schema('Analytics')
-      .from('hourly_threshold_baselines')
-      .select('median_volume')
-      .eq('station_name', cleanStation)
-      .eq('day_of_week', dayOfWeek)
-      .eq('hour_period', hourPeriod)
-      .eq('flow_type', 'entry')
-      .limit(1)
-      .single();
-    return data?.median_volume ?? null;
+    try {
+      const d = new Date(date.includes('T') ? date : `${date}T00:00:00`);
+      // JS getDay: 0=Sun, convert to 1=Mon...7=Sun to match DB
+      const jsDay = d.getDay();
+      const dayOfWeek = jsDay === 0 ? 7 : jsDay;
+      const cleanStation = stationName.replace(' Station', '').trim();
+      const parts = hour.split(':');
+      const hh = parseInt(parts[0], 10);
+      const mm = parseInt(parts[1] || '0', 10);
+
+      if (mm === 0) {
+        const hourPeriod = `${String(hh).padStart(2, '0')}:00`;
+        const { data } = await supabase
+          .schema('Analytics')
+          .from('hourly_threshold_baselines')
+          .select('median_volume')
+          .eq('station_name', cleanStation)
+          .eq('day_of_week', dayOfWeek)
+          .eq('hour_period', hourPeriod)
+          .eq('flow_type', 'entry')
+          .limit(1)
+          .maybeSingle();
+        return data?.median_volume ? Number(data.median_volume) : null;
+      }
+
+      // Interpolate for half-hour (e.g. :30) between floor and ceiling hours
+      const lowerHour = `${String(hh).padStart(2, '0')}:00`;
+      const upperHour = `${String(Math.min(23, hh + 1)).padStart(2, '0')}:00`;
+      const { data } = await supabase
+        .schema('Analytics')
+        .from('hourly_threshold_baselines')
+        .select('hour_period, median_volume')
+        .eq('station_name', cleanStation)
+        .eq('day_of_week', dayOfWeek)
+        .in('hour_period', [lowerHour, upperHour])
+        .eq('flow_type', 'entry');
+
+      if (!data || data.length === 0) return null;
+      const lowerRow = data.find(r => r.hour_period === lowerHour);
+      const upperRow = data.find(r => r.hour_period === upperHour);
+      if (lowerRow && upperRow) {
+        const frac = mm / 60.0;
+        return Math.round(Number(lowerRow.median_volume) + (Number(upperRow.median_volume) - Number(lowerRow.median_volume)) * frac);
+      }
+      return Number(lowerRow?.median_volume ?? upperRow?.median_volume ?? null);
+    } catch {
+      return null;
+    }
   };
 
   /* Archive Confirmation & DB Sync State */
@@ -667,12 +709,6 @@ export function SimulatorSandbox() {
       toast.info(`Internet restored! Processing ${queue.length} offline simulations to database...`);
       localStorage.removeItem('@offline_simulator_queue');
       
-      const stationThresholdMap: Record<string, number> = {
-        'Recto': 1200, 'Legarda': 400, 'Pureza': 400, 'V. Mapa': 400, 'J. Ruiz': 400,
-        'Gilmore': 400, 'Betty Go-Belmonte': 400, 'Araneta Center-Cubao': 1500,
-        'Anonas': 450, 'Katipunan': 500, 'Santolan': 500, 'Marikina-Pasig': 500, 'Antipolo': 600
-      };
-
       for (const item of queue) {
         const { selectedStations, incidentType, startTime, duration, severity, eventHeadcount, trainHeadway, scenarioDate } = item;
         
@@ -681,12 +717,34 @@ export function SimulatorSandbox() {
         let p_civic_score = 0.0;
         const sevMap: Record<string, number> = { 'Localized': 0.3, 'Moderate': 0.6, 'Severe': 0.8, 'Widespread': 1.0 };
         let mag = sevMap[severity] || 0.5;
-        if (eventHeadcount > 5000) mag = Math.min(1.0, mag + (eventHeadcount - 5000) / 100000);
 
-        if (incidentType.includes('Weather')) p_weather_score = mag;
-        else if (incidentType.includes('Class') || incidentType.includes('University')) p_academic_score = mag;
-        else p_civic_score = mag;
-        if (trainHeadway > 4) p_civic_score = Math.min(1.0, p_civic_score + (trainHeadway - 4) * 0.04);
+        if (incidentType.includes('Weather')) {
+          p_weather_score = mag;
+        } else if (incidentType.includes('Class') || incidentType.includes('Suspension')) {
+          p_academic_score = -0.5 * mag;
+        } else if (incidentType.includes('University') || incidentType.includes('Campus')) {
+          p_academic_score = mag;
+          if (eventHeadcount > 0) {
+            p_academic_score = Math.min(1.0, p_academic_score + (eventHeadcount / 50000) * 0.4);
+          }
+        } else if (incidentType.includes('Holiday') || incidentType.includes('Weekend')) {
+          p_civic_score = -mag;
+        } else if (incidentType.includes('Strike')) {
+          // Transport strikes paralyze road transit, causing modal shift surge to LRT-2
+          p_academic_score = 0.85 * mag;
+        } else if (incidentType.includes('Fleet')) {
+          // Reduced fleet deployment causes severe platform dwell queue buildup
+          p_academic_score = 0.75 * mag;
+        } else if (incidentType.includes('Closure')) {
+          // Partial station closure creates concourse and gate bottlenecks
+          p_academic_score = 0.50 * mag;
+        } else {
+          p_civic_score = 0.5 * mag;
+        }
+
+        if (trainHeadway > 4) {
+          p_academic_score = Math.min(1.0, p_academic_score + (trainHeadway - 4) * 0.05);
+        }
 
         for (const stationName of selectedStations) {
           const cleanName = stationName.replace(' Station', '').trim();
@@ -704,7 +762,7 @@ export function SimulatorSandbox() {
 
           const historicalBaseline = await fetchHistoricalBaseline(stationName, scenarioDate, startTime);
           const baselineOverride = historicalBaseline ? Math.round(historicalBaseline) : null;
-          const scenarioDay = (() => { const d = new Date(scenarioDate); const js = d.getDay(); return js === 0 ? 7 : js; })();
+          const scenarioDay = (() => { const d = new Date(scenarioDate.includes('T') ? scenarioDate : `${scenarioDate}T00:00:00`); const js = d.getDay(); return js === 0 ? 7 : js; })();
 
           const { data, error } = await supabase.schema('Analytics').rpc('predictive_what_if_scenario_simulator', {
             p_station_name: cleanName, p_day_of_week: scenarioDay, p_hour_period: startTime, p_flow_type: 'entry',
@@ -713,9 +771,13 @@ export function SimulatorSandbox() {
 
           if (!error && data) {
             const resultRow = Array.isArray(data) ? data[0] : data;
-            const peakVolume = resultRow?.simulated_forecasted_peak ? Math.round(Number(resultRow.simulated_forecasted_peak)) : 1000;
-            const variancePct = resultRow?.forecasted_peak_variance ? Number(resultRow.forecasted_peak_variance) : 12.5;
-            const threshold = stationThresholdMap[cleanName] || 1200;
+            const peakVolume = resultRow?.simulated_forecasted_peak != null && !isNaN(Number(resultRow.simulated_forecasted_peak))
+              ? Math.round(Number(resultRow.simulated_forecasted_peak))
+              : Math.round(baselineOverride ?? 500);
+            const variancePct = resultRow?.forecasted_peak_variance != null && !isNaN(Number(resultRow.forecasted_peak_variance))
+              ? Number(resultRow.forecasted_peak_variance)
+              : 0.0;
+            const threshold = OFFICIAL_STATION_CAPACITIES[cleanName] || 1500;
             const capacityPct = Math.min(100, Math.round((peakVolume / threshold) * 100));
             const runSeq = String(Math.floor(Math.random() * 1000)).padStart(3, '0');
             const dateCompact = (scenarioDate || new Date().toISOString().split('T')[0]).replace(/-/g, '');
@@ -783,7 +845,7 @@ export function SimulatorSandbox() {
           scenarioDate: scenarioDate,
           forecastedPeak: `${estPeak}% (Offline Est.)`,
           peakValue: estPeak,
-          dateLabel: new Date(scenarioDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
+          dateLabel: new Date(scenarioDate.includes('T') ? scenarioDate : `${scenarioDate}T00:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
           timestamp: new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true }),
           archived: false,
           status: 'pending',
@@ -796,28 +858,44 @@ export function SimulatorSandbox() {
       return;
     }
 
-    /* Score routing — each trigger feeds its own coefficient channel */
+    /* Score routing — each trigger feeds its calibrated coefficient channel */
     let p_weather_score = 0.0;
     let p_academic_score = 0.0;
     let p_civic_score = 0.0;
     const sevMap: Record<string, number> = { 'Localized': 0.3, 'Moderate': 0.6, 'Severe': 0.8, 'Widespread': 1.0 };
     let mag = sevMap[severity] || 0.5;
 
-    /* Feature 1: Event headcount scales academic score (+1% per 1,000 pax above 5,000) */
-    if (eventHeadcount > 5000) mag = Math.min(1.0, mag + (eventHeadcount - 5000) / 100000);
+    if (incidentType.includes('Weather')) {
+      p_weather_score = mag;
+    } else if (incidentType.includes('Class') || incidentType.includes('Suspension')) {
+      // Class suspension dampens student travel to academic corridor (calibrated 0.85 friction)
+      p_academic_score = -0.5 * mag;
+    } else if (incidentType.includes('University') || incidentType.includes('Campus')) {
+      // Campus events/exams create positive passenger influx
+      p_academic_score = mag;
+      if (eventHeadcount > 0) {
+        p_academic_score = Math.min(1.0, p_academic_score + (eventHeadcount / 50000) * 0.4);
+      }
+    } else if (incidentType.includes('Holiday') || incidentType.includes('Weekend')) {
+      // Holiday surge produces positive influx on terminal hubs (-p_civic_score yields +0.45*mag in SQL)
+      p_civic_score = -mag;
+    } else if (incidentType.includes('Strike')) {
+      // Transport strikes paralyze road transit, causing modal shift surge to LRT-2
+      p_academic_score = 0.85 * mag;
+    } else if (incidentType.includes('Fleet')) {
+      // Reduced fleet deployment causes severe platform dwell queue buildup
+      p_academic_score = 0.75 * mag;
+    } else if (incidentType.includes('Closure')) {
+      // Partial station closure creates concourse and gate bottlenecks
+      p_academic_score = 0.50 * mag;
+    } else {
+      p_civic_score = 0.5 * mag;
+    }
 
-    if (incidentType.includes('Weather')) p_weather_score = mag;
-    else if (incidentType.includes('Class') || incidentType.includes('University')) p_academic_score = mag;
-    else p_civic_score = mag;
-
-    /* Feature 1: Train headway penalty — each minute above 4 adds to civic friction */
-    if (trainHeadway > 4) p_civic_score = Math.min(1.0, p_civic_score + (trainHeadway - 4) * 0.04);
-
-    const stationThresholdMap: Record<string, number> = {
-      'Recto': 1200, 'Legarda': 400, 'Pureza': 400, 'V. Mapa': 400, 'J. Ruiz': 400,
-      'Gilmore': 400, 'Betty Go-Belmonte': 400, 'Araneta Center-Cubao': 1500,
-      'Anonas': 450, 'Katipunan': 500, 'Santolan': 500, 'Marikina-Pasig': 500, 'Antipolo': 600
-    };
+    /* Train headway penalty — each minute above 4 adds dwell queue crowding */
+    if (trainHeadway > 4) {
+      p_academic_score = Math.min(1.0, p_academic_score + (trainHeadway - 4) * 0.05);
+    }
 
     const newSimResults: SimulationResult[] = [];
 
@@ -855,7 +933,7 @@ export function SimulatorSandbox() {
 
       /* Day-of-week derived from chosen scenario date */
       const scenarioDay = (() => {
-        const d = new Date(scenarioDate);
+        const d = new Date(scenarioDate.includes('T') ? scenarioDate : `${scenarioDate}T00:00:00`);
         const js = d.getDay();
         return js === 0 ? 7 : js;
       })();
@@ -873,9 +951,13 @@ export function SimulatorSandbox() {
 
       if (!error && data) {
         const resultRow = Array.isArray(data) ? data[0] : data;
-        const peakVolume = resultRow?.simulated_forecasted_peak ? Math.round(Number(resultRow.simulated_forecasted_peak)) : 1000;
-        const variancePct = resultRow?.forecasted_peak_variance ? Number(resultRow.forecasted_peak_variance) : 12.5;
-        const threshold = stationThresholdMap[cleanName] || 1200;
+        const peakVolume = resultRow?.simulated_forecasted_peak != null && !isNaN(Number(resultRow.simulated_forecasted_peak))
+          ? Math.round(Number(resultRow.simulated_forecasted_peak))
+          : Math.round(baselineOverride ?? 500);
+        const variancePct = resultRow?.forecasted_peak_variance != null && !isNaN(Number(resultRow.forecasted_peak_variance))
+          ? Number(resultRow.forecasted_peak_variance)
+          : 0.0;
+        const threshold = OFFICIAL_STATION_CAPACITIES[cleanName] || 1500;
         const capacityPct = Math.min(100, Math.round((peakVolume / threshold) * 100));
         const runSeq = String(simulations.length + newSimResults.length + 1).padStart(3, '0');
         const dateCompact = (scenarioDate || new Date().toISOString().split('T')[0]).replace(/-/g, '');
@@ -920,7 +1002,7 @@ export function SimulatorSandbox() {
           scenarioDate: scenarioDate,
           forecastedPeak: `${capacityPct}%`,
           peakValue: capacityPct,
-          dateLabel: new Date(scenarioDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
+          dateLabel: new Date(scenarioDate.includes('T') ? scenarioDate : `${scenarioDate}T00:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
           timestamp: new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true }),
           archived: false,
           status: 'pending',

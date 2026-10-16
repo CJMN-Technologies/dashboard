@@ -198,7 +198,7 @@ export default function App() {
                 </TabsContent>
 
                 {/* Decision Intelligence Tab */}
-                <TabsContent value="predictive" className="min-h-0 flex flex-col mt-0">
+                <TabsContent value="predictive" className="min-h-0 flex-1 flex flex-col mt-0">
                   <Tabs defaultValue="forecast" className="w-full flex flex-col flex-1 min-h-0 gap-0">
                     <TabsList className="flex w-fit mx-auto mb-3 bg-white border border-[#F2F2F2] shadow-[0_2px_12px_rgba(0,0,0,0.04)] rounded-lg p-1.5 h-auto gap-2 shrink-0">
                       <TabsTrigger
@@ -217,8 +217,8 @@ export default function App() {
                       </TabsTrigger>
                     </TabsList>
 
-                    <TabsContent value="forecast" className="min-h-0 flex-1 mt-0">
-                      <div className="h-full">
+                    <TabsContent value="forecast" className="min-h-0 flex-1 flex flex-col mt-0 pb-3">
+                      <div className="h-full flex-1 flex flex-col min-h-0">
                         <PredictiveTimeline />
                       </div>
                     </TabsContent>

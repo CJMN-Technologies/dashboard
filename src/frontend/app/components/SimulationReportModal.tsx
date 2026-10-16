@@ -1,18 +1,155 @@
-import { useState, useMemo, useEffect } from 'react';
-import { X, Download, Shield, Clock, ZoomIn, Maximize2, Activity } from 'lucide-react';
+import { useState, useMemo, useEffect, useRef, useCallback, memo } from 'react';
+import { createPortal } from 'react-dom';
+import { X, Download, Shield, Clock, ZoomIn, Maximize2, Activity, CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Button } from './ui/button';
 import { supabase } from '../../../backend/supabase';
 import {
+  AreaChart,
+  Area,
   LineChart,
   Line,
   XAxis,
   YAxis,
   CartesianGrid,
   Tooltip,
+  Legend,
   ReferenceLine,
   ResponsiveContainer,
 } from 'recharts';
 import { toast } from 'sonner';
+
+/* ── Soft Muted Slate Steel for Historical Baseline (Visual Hierarchy Principle) ── */
+const HISTORICAL_COLOR = '#64748B';
+const HISTORICAL_FILL  = '#94A3B8';
+
+const paxTickFormatter = (v: number) => {
+  if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`;
+  if (v >= 1_000) return `${(v / 1_000).toFixed(0)}k`;
+  return String(Math.round(v));
+};
+
+const formatPaxBadge = (val: number) => {
+  if (val >= 1_000_000) return `${(val / 1_000_000).toFixed(1)}M`;
+  if (val >= 1_000) return `${(val / 1_000).toFixed(0)}k`;
+  return String(Math.round(val));
+};
+
+const CustomDot = memo((props: any) => {
+  const { cx, cy, payload } = props;
+  if (payload?.isPeak) {
+    return (
+      <g>
+        <circle cx={cx} cy={cy} r={6} fill="#DC2626" stroke="#fff" strokeWidth={2} />
+      </g>
+    );
+  }
+  return null;
+});
+
+const CustomTooltip = memo(({ active, payload, label, thresholdPax }: any) => {
+  if (!active || !payload || !payload.length) return null;
+
+  const isClosed = payload[0]?.payload?.isClosed;
+  const baselineValue = payload.find((p: any) => p.dataKey === 'baseline')?.value ?? payload[0]?.payload?.baseline ?? 0;
+  const predictedValue = payload.find((p: any) => p.dataKey === 'predicted')?.value ?? payload[0]?.payload?.predicted ?? payload[0]?.payload?.paxVolume ?? payload[0]?.value ?? 0;
+  const surgeShift = predictedValue - baselineValue;
+  const surgePct = baselineValue > 0 ? ((surgeShift / baselineValue) * 100).toFixed(1) : '0.0';
+  const capacityPct = thresholdPax > 0 ? Math.round((predictedValue / thresholdPax) * 100) : 0;
+  const headroom = (thresholdPax || 0) - predictedValue;
+  const isBreach = headroom < 0;
+
+  return (
+    <div
+      style={{
+        backgroundColor: '#ffffff',
+        border: '1px solid #e5e7eb',
+        borderRadius: '8px',
+        fontSize: '12px',
+        boxShadow: '0 4px 6px -1px rgba(0,0,0,0.12)',
+        padding: '10px 14px',
+        minWidth: '220px',
+        pointerEvents: 'none',
+      }}
+    >
+      <div className="flex items-center justify-between gap-3 mb-1.5 border-b border-gray-100 pb-1">
+        <p style={{ color: '#374051', fontWeight: 700 }}>{label}</p>
+        {isClosed ? (
+          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-gray-100 text-gray-500">
+            Station Closed
+          </span>
+        ) : (
+          <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+            capacityPct >= 80 ? 'bg-red-50 text-red-700 border border-red-200' :
+            capacityPct >= 65 ? 'bg-amber-50 text-amber-700 border border-amber-200' :
+            'bg-purple-50 text-[#4B0082] border border-purple-200'
+          }`}>
+            {capacityPct}% Capacity
+          </span>
+        )}
+      </div>
+
+      {isClosed ? (
+        <p className="text-xs text-slate-500 font-semibold">0 pax (Non-Operating Hours)</p>
+      ) : (
+        <>
+          <p style={{ color: '#64748B', margin: '3px 0', fontWeight: 500 }}>
+            Historical Baseline:{' '}
+            <span style={{ fontWeight: 700, color: '#334155' }}>
+              {Number(baselineValue).toLocaleString()} pax
+            </span>
+          </p>
+
+          <p style={{ color: '#4B0082', margin: '3px 0', fontWeight: 500 }}>
+            Simulated Volume:{' '}
+            <span style={{ fontWeight: 700 }}>
+              {Number(predictedValue).toLocaleString()} pax
+            </span>
+          </p>
+
+          <div className="mt-1.5 pt-1.5 border-t border-gray-100 flex items-center justify-between">
+            <span className="text-[10px] font-bold text-gray-400 uppercase tracking-tight">Surge Variance</span>
+            <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+              surgeShift > 0 ? 'bg-amber-50 text-amber-700' :
+              surgeShift < 0 ? 'bg-blue-50 text-blue-700' :
+              'bg-gray-100 text-gray-600'
+            }`}>
+              {surgeShift > 0 ? `+${surgeShift.toLocaleString()} pax (+${surgePct}%)` :
+               surgeShift < 0 ? `${surgeShift.toLocaleString()} pax (${surgePct}%)` :
+               '0% Baseline Shift'}
+            </span>
+          </div>
+
+          {thresholdPax > 0 && (
+            <div className="mt-1 pt-1 flex items-center justify-between">
+              <span className="text-[10px] font-bold text-gray-400 uppercase tracking-tight">Headroom</span>
+              <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${isBreach ? 'bg-red-50 text-red-700' : 'bg-green-50 text-green-700'}`}>
+                {isBreach ? '-' : '+'} {Math.abs(headroom).toLocaleString()} {isBreach ? 'Breach' : 'Available'}
+              </span>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+});
+
+/* ── Official Station Platform Capacities (Analytics.prescriptive_station_capacities) ── */
+const STATION_THRESHOLDS: Record<string, number> = {
+  'Recto': 3000,
+  'Legarda': 1500,
+  'Pureza': 1800,
+  'V. Mapa': 1800,
+  'J. Ruiz': 1200,
+  'Gilmore': 1500,
+  'Betty Go-Belmonte': 1200,
+  'Araneta Center-Cubao': 2500,
+  'Araneta Center Cubao': 2500,
+  'Anonas': 1500,
+  'Katipunan': 2000,
+  'Santolan': 1800,
+  'Marikina-Pasig': 1800,
+  'Antipolo': 2200,
+};
 
 interface SimulationResult {
   id: string;
@@ -24,6 +161,7 @@ interface SimulationResult {
   eventHeadcount?: number;
   trainHeadway?: number;
   scenarioDate?: string;
+  dateLabel?: string;
   forecastedPeak: string;
   timestamp: string;
   peakValue?: number;
@@ -38,57 +176,20 @@ interface SimulationReportModalProps {
   onClose: () => void;
 }
 
-const CustomDot = (props: any) => {
-  const { cx, cy, payload } = props;
-  if (payload.isPeak) {
-    return (
-      <g>
-        <circle cx={cx} cy={cy} r={7} fill="#DC2626" stroke="#fff" strokeWidth={2} />
-      </g>
-    );
-  }
-  return null;
-};
-
-const CustomTooltip = ({ active, payload, label }: any) => {
-  if (active && payload && payload.length) {
-    const isClosed = payload[0].payload?.isClosed;
-    const capacityVal = payload[0].value;
-    const paxVol = payload[0].payload?.paxVolume;
-    return (
-      <div className="bg-white border border-purple-100 rounded-lg px-3.5 py-2.5 shadow-lg border-l-4 border-l-[#4B0082]">
-        <p className="text-xs font-bold text-[#4B0082] mb-0.5">{label}</p>
-        {isClosed ? (
-          <p className="text-xs text-slate-500 font-semibold">0% Capacity (Station Closed)</p>
-        ) : (
-          <div className="space-y-0.5">
-            <p className="text-xs font-bold text-slate-800">
-              Volume: <span className="text-[#4B0082] font-extrabold">{paxVol !== undefined ? paxVol.toLocaleString() : Math.round((capacityVal / 100) * 1200).toLocaleString()} pax</span>
-            </p>
-            <p className="text-[11px] font-semibold text-slate-500">
-              Capacity: <span className="font-bold text-slate-700">{capacityVal}%</span>
-            </p>
-          </div>
-        )}
-      </div>
-    );
-  }
-  return null;
-};
-
-const STATION_THRESHOLDS: Record<string, number> = {
-  'Recto': 1200, 'Legarda': 400, 'Pureza': 400, 'V. Mapa': 400, 'J. Ruiz': 400,
-  'Gilmore': 400, 'Betty Go-Belmonte': 400, 'Araneta Center-Cubao': 1500,
-  'Araneta Center Cubao': 1500, 'Anonas': 450, 'Katipunan': 500, 'Santolan': 500,
-  'Marikina-Pasig': 500, 'Antipolo': 600
-};
-
 export function SimulationReportModal({ simulation, onClose }: SimulationReportModalProps) {
-  const [zoomFactor, setZoomFactor] = useState<number>(1.0);
+  const [expandedZoomFactor, setExpandedZoomFactor] = useState<number>(1.0);
+  const [expandedYOffset, setExpandedYOffset] = useState<number>(0);
   const [isExpanded, setIsExpanded] = useState<boolean>(false);
+  const [simXOffset, setSimXOffset] = useState<number>(0);
+  const [simXSpan, setSimXSpan] = useState<number>(0);
+  const standardViewportRef = useRef<HTMLDivElement>(null);
+  const expandedViewportRef = useRef<HTMLDivElement>(null);
 
   const cleanStationName = simulation.station.replace(' Station', '').trim();
   const thresholdPax = STATION_THRESHOLDS[cleanStationName] || 1200;
+
+  /* Real 24h Hourly Baselines fetched from Analytics.hourly_threshold_baselines */
+  const [dbHourlyBaselines, setDbHourlyBaselines] = useState<Record<string, number> | null>(null);
 
   /* Live Model Evaluation Metrics stored per simulation run */
   const [liveMetrics, setLiveMetrics] = useState({
@@ -97,6 +198,35 @@ export function SimulationReportModal({ simulation, onClose }: SimulationReportM
     accuracy: simulation.modelAccuracy ?? 99.0,
     confidence: simulation.modelConfidence ?? 95.6,
   });
+
+  useEffect(() => {
+    const fetchStationBaselines = async () => {
+      try {
+        const d = new Date(simulation.scenarioDate ? (simulation.scenarioDate.includes('T') ? simulation.scenarioDate : `${simulation.scenarioDate}T00:00:00`) : Date.now());
+        const jsDay = d.getDay();
+        const dayOfWeek = jsDay === 0 ? 7 : jsDay;
+        const { data, error } = await supabase
+          .schema('Analytics')
+          .from('hourly_threshold_baselines')
+          .select('hour_period, median_volume')
+          .eq('station_name', cleanStationName)
+          .eq('day_of_week', dayOfWeek)
+          .eq('flow_type', 'entry');
+
+        if (!error && data && data.length > 0) {
+          const map: Record<string, number> = {};
+          data.forEach(r => {
+            const h = r.hour_period.substring(0, 5);
+            map[h] = Number(r.median_volume);
+          });
+          setDbHourlyBaselines(map);
+        }
+      } catch (err) {
+        console.warn('Could not fetch DB hourly baseline, using calibrated diurnal curve', err);
+      }
+    };
+    fetchStationBaselines();
+  }, [cleanStationName, simulation.scenarioDate]);
 
   useEffect(() => {
     /* If the simulation record already has stored KPI metrics from the DB, use them directly to ensure 100% match */
@@ -141,6 +271,10 @@ export function SimulationReportModal({ simulation, onClose }: SimulationReportM
   const isBreach = headroomPax < 0;
 
   const surgeVal = peakNum > 45 ? `+${(peakNum - 42).toFixed(1)}%` : '+0.0%';
+
+
+
+
 
   const protocols = (() => {
     if (peakNum >= 85) {
@@ -229,7 +363,27 @@ function getStationDiurnalBaseline(stationName: string, hour: number): number {
       }
     }
 
-    const baselineAtStart = getStationDiurnalBaseline(cleanStationName, startHour);
+    const getBaselinePax = (h: number): number => {
+      if (dbHourlyBaselines) {
+        const hh = Math.floor(h);
+        const mm = (h % 1) === 0 ? 0 : 30;
+        const lowerH = `${String(hh).padStart(2, '0')}:00`;
+        const upperH = `${String(Math.min(23, hh + 1)).padStart(2, '0')}:00`;
+        const lowerVol = dbHourlyBaselines[lowerH];
+        const upperVol = dbHourlyBaselines[upperH];
+        if (mm === 0 && lowerVol !== undefined) {
+          return lowerVol;
+        } else if (lowerVol !== undefined && upperVol !== undefined) {
+          return Math.round((lowerVol + upperVol) / 2);
+        } else if (lowerVol !== undefined || upperVol !== undefined) {
+          return lowerVol ?? upperVol!;
+        }
+      }
+      return (getStationDiurnalBaseline(cleanStationName, h) / 100) * thresholdPax;
+    };
+
+    const baselinePaxAtStart = getBaselinePax(startHour);
+    const baselineCapAtStart = Math.min(100, Math.round((baselinePaxAtStart / thresholdPax) * 100));
 
     return hours.map(h => {
       const hh = (Math.floor(h) + 24) % 24;
@@ -241,52 +395,169 @@ function getStationDiurnalBaseline(stationName: string, hour: number): number {
         return { time: timeLabel, capacity: 0, paxVolume: 0, isClosed: true, isPeak: false };
       }
 
-      const baselineAtH = getStationDiurnalBaseline(cleanStationName, h);
+      const baselinePaxAtH = getBaselinePax(h);
+      const baselineCapAtH = Math.min(100, Math.round((baselinePaxAtH / thresholdPax) * 100));
 
-      // Duration-aware envelope E(h): Plateau across [startHour, endEventHour] with smooth Gaussian decay
+      // Dynamic duration envelope E(h): Smooth Gaussian-tapered dispersion around event window
       let envelope = 0;
-      if (h >= startHour && h <= endEventHour) {
-        envelope = 1.0;
-      } else if (h < startHour) {
-        const dist = startHour - h;
-        envelope = Math.exp(-Math.pow(dist / 0.75, 2));
+      if (durHours <= 2) {
+        // Short event (1-2h): Bell curve centered at startHour
+        const dist = Math.abs(h - startHour);
+        envelope = Math.exp(-Math.pow(dist / (durHours * 0.7), 2));
       } else {
-        const dist = h - endEventHour;
-        envelope = Math.exp(-Math.pow(dist / 1.25, 2));
+        // Multi-hour event: Peak during core incident window, tapering smoothly without flatlining
+        const coreEnd = startHour + Math.max(1, durHours * 0.4);
+        if (h >= startHour && h <= coreEnd) {
+          const progress = (h - startHour) / Math.max(0.5, coreEnd - startHour);
+          envelope = 1.0 - progress * 0.15;
+        } else if (h < startHour) {
+          const dist = startHour - h;
+          envelope = Math.exp(-Math.pow(dist / 0.8, 2));
+        } else {
+          const dist = h - coreEnd;
+          envelope = 0.85 * Math.exp(-Math.pow(dist / (durHours * 0.5), 2));
+        }
       }
 
       // Micro subtle variation for organic wave realism
       const subtleWobble = (((Math.sin(h * 3.7 + stationSeed) + 1) / 2) * 2) - 1;
 
       let capacity: number;
-      if (peakNum >= baselineAtStart) {
-        // Surge event (Concert, Weather, Holiday): Scale above diurnal baseline
-        const surgeDelta = peakNum - baselineAtStart;
-        capacity = Math.max(5, Math.min(100, Math.round(baselineAtH + surgeDelta * envelope + subtleWobble)));
+      if (peakNum >= baselineCapAtStart) {
+        // Surge event (Concert, Weather, Holiday): Scale above diurnal baseline without artificial plateau
+        const surgeDelta = peakNum - baselineCapAtStart;
+        capacity = Math.max(5, Math.round(baselineCapAtH + surgeDelta * envelope + subtleWobble));
       } else {
-        // Dampener / Suspension event (Class suspension, Strike): Proportionally compress diurnal baseline
-        const dampenerRatio = Math.max(0.1, peakNum / Math.max(1, baselineAtStart));
+        // Dampener / Suspension event (e.g. Class suspension): Proportionally compress diurnal baseline
+        const dampenerRatio = Math.max(0.1, peakNum / Math.max(1, baselineCapAtStart));
         const activeSuppression = 1.0 - (1.0 - dampenerRatio) * envelope;
-        capacity = Math.max(5, Math.min(100, Math.round(baselineAtH * activeSuppression + subtleWobble)));
+        capacity = Math.max(5, Math.round(baselineCapAtH * activeSuppression + subtleWobble));
       }
 
       const paxVolume = Math.round((capacity / 100) * thresholdPax);
+      const baselinePax = Math.round(baselinePaxAtH);
       const isPeak = Math.abs(h - startHour) < 0.25;
 
       return {
         time: timeLabel,
         capacity,
         paxVolume,
+        baselinePax,
+        baseline: baselinePax,
+        predicted: paxVolume,
         isClosed: false,
         isPeak
       };
     });
-  }, [peakNum, simulation.startTime, simulation.duration, cleanStationName, thresholdPax]);
+  }, [peakNum, simulation.startTime, simulation.duration, cleanStationName, thresholdPax, dbHourlyBaselines]);
+
+  /* Dynamic Y-Domain & Wheel Pan for Expanded View (Scaled to Passenger Volume with 15% Headroom) */
+  const fullCeiling = useMemo(() => {
+    if (dynamicForecastData.length === 0) return Math.ceil(thresholdPax * 1.15);
+    const allValues = dynamicForecastData.flatMap(d => [d.baseline || 0, d.predicted || 0]).filter(v => v > 0);
+    if (allValues.length === 0) return Math.ceil(thresholdPax * 1.15);
+
+    const maxDataVal = Math.max(...allValues);
+    const capVal = thresholdPax;
+
+    // Ensure ceiling accommodates data peak and at least the 80% threshold line with 15% headroom
+    const effectivePeak = (capVal > 0 && capVal <= maxDataVal * 1.35)
+      ? Math.max(maxDataVal, capVal)
+      : Math.max(maxDataVal, capVal * 0.8);
+
+    const target = effectivePeak * 1.15;
+    if (target <= 1000) return Math.ceil(target / 100) * 100;
+    if (target <= 5000) return Math.ceil(target / 250) * 250;
+    if (target <= 20000) return Math.ceil(target / 1000) * 1000;
+    if (target <= 100000) return Math.ceil(target / 5000) * 5000;
+    return Math.ceil(target / 25000) * 25000;
+  }, [dynamicForecastData, thresholdPax]);
+
+  const expandedSpan = Math.max(10, Math.round(fullCeiling / expandedZoomFactor));
+  const expandedYDomain: [number, number] = [
+    expandedYOffset,
+    Math.min(fullCeiling, expandedYOffset + expandedSpan)
+  ];
+
+  const handleExpandedZoomChange = (newZoom: number) => {
+    setExpandedZoomFactor(newZoom);
+    // Always keep Y-axis baseline anchored at 0 so full-day curves (05:00 to 22:00) never plunge below the floor or get cut off
+    setExpandedYOffset(0);
+  };
+
+  const simVisibleData = useMemo(() => {
+    if (!isExpanded || simXSpan <= 0) return dynamicForecastData;
+    return dynamicForecastData.slice(simXOffset, simXOffset + simXSpan);
+  }, [dynamicForecastData, isExpanded, simXSpan, simXOffset]);
+
+  const DEFAULT_SIM_SCRUB_SPAN = 12;
+
+  const simMaxOffset = useMemo(() => {
+    const span = simXSpan > 0 ? simXSpan : DEFAULT_SIM_SCRUB_SPAN;
+    return Math.max(0, dynamicForecastData.length - span);
+  }, [dynamicForecastData.length, simXSpan]);
+
+  const shiftSimXForward = useCallback(() => {
+    if (simXSpan <= 0) {
+      setSimXSpan(DEFAULT_SIM_SCRUB_SPAN);
+      setSimXOffset(1);
+      return;
+    }
+    setSimXOffset(prev => Math.min(simMaxOffset, prev + 1));
+  }, [simMaxOffset, simXSpan]);
+
+  const shiftSimXBackward = useCallback(() => {
+    if (simXSpan <= 0) {
+      setSimXSpan(DEFAULT_SIM_SCRUB_SPAN);
+      setSimXOffset(0);
+      return;
+    }
+    setSimXOffset(prev => Math.max(0, prev - 1));
+  }, [simXSpan]);
+
+  const handleSimSliderChange = useCallback((newVal: number) => {
+    if (simXSpan <= 0) {
+      setSimXSpan(DEFAULT_SIM_SCRUB_SPAN);
+    }
+    setSimXOffset(Math.max(0, Math.min(simMaxOffset, newVal)));
+  }, [simMaxOffset, simXSpan]);
+
+  useEffect(() => {
+    const el = expandedViewportRef.current;
+    if (!el || !isExpanded) return;
+
+    const onWheel = (e: WheelEvent) => {
+      // Horizontal wheel or Shift+wheel: pan X-axis time window dynamically
+      const isHorizontal = Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey;
+      if (isHorizontal) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.deltaX > 0 || (e.shiftKey && e.deltaY > 0)) {
+          shiftSimXForward();
+        } else if (e.deltaX < 0 || (e.shiftKey && e.deltaY < 0)) {
+          shiftSimXBackward();
+        }
+        return;
+      }
+
+      if (expandedZoomFactor <= 1.0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const step = Math.max(10, Math.round(fullCeiling * 0.04));
+      if (e.deltaY < 0) {
+        setExpandedYOffset(prev => Math.min(fullCeiling - expandedSpan, prev + step));
+      } else if (e.deltaY > 0) {
+        setExpandedYOffset(prev => Math.max(0, prev - step));
+      }
+    };
+
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => {
+      el.removeEventListener('wheel', onWheel);
+    };
+  }, [isExpanded, expandedZoomFactor, expandedSpan, shiftSimXForward, shiftSimXBackward]);
 
   const triggerTimeStr = simulation.startTime || '15:00';
-
-  /* Smooth Granular Y-Zoom Scale (1.0x to 4.0x) */
-  const maxVisibleY = Math.max(25, Math.round(100 - (100 - Math.max(40, peakNum + 10)) * ((zoomFactor - 1.0) / 3.0)));
 
   const handleAcknowledge = () => {
     toast.info('Report Acknowledged', {
@@ -516,7 +787,7 @@ function getStationDiurnalBaseline(stationName: string, hour: number): number {
         <div class="header-bar">
           <div class="header-title">LRT-2 Operational Simulation Report</div>
           <div class="header-meta">
-            <span>Simulation ID: <strong>${docId}</strong> &bull; Target Station: <strong>${cleanStationName} Station</strong></span>
+            <span>Simulation ID: <strong>${docId}</strong> &bull; Station: <strong>${cleanStationName} Station</strong> &bull; Scenario Date: <strong>${simulation.dateLabel || simulation.scenarioDate || 'Current Operational Day'}</strong></span>
             <span>Generated: ${generatedTimeStr}</span>
           </div>
         </div>
@@ -549,6 +820,10 @@ function getStationDiurnalBaseline(stationName: string, hour: number): number {
           <div class="param-item">
             <span class="param-label">Trigger Event</span>
             <span class="param-val">${simulation.triggerType}</span>
+          </div>
+          <div class="param-item">
+            <span class="param-label">Scenario Date</span>
+            <span class="param-val">${simulation.dateLabel || simulation.scenarioDate || 'Current Operational Day'}</span>
           </div>
           <div class="param-item">
             <span class="param-label">Start Time & Duration</span>
@@ -618,12 +893,16 @@ function getStationDiurnalBaseline(stationName: string, hour: number): number {
 
   return (
     <>
-      <div
-        className="fixed inset-0 z-50 flex items-center justify-center"
-        style={{ backgroundColor: 'rgba(0,24,72,0.45)', backdropFilter: 'blur(2px)' }}
-        onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
-      >
-        <div className="relative bg-white rounded-lg border border-gray-100 shadow-[0_8px_30px_rgba(0,0,0,0.06)] w-full max-w-4xl mx-4 flex flex-col overflow-hidden">
+      {typeof document !== 'undefined' && createPortal(
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center"
+          style={{ backgroundColor: 'rgba(0,24,72,0.45)', backdropFilter: 'blur(2px)' }}
+          onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+        >
+          <div
+            className="relative bg-white rounded-lg border border-gray-100 shadow-[0_8px_30px_rgba(0,0,0,0.06)] w-full max-w-4xl mx-4 flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
 
           <div className="flex items-center justify-between px-8 py-5 border-b border-gray-100">
             <div className="flex items-center gap-3">
@@ -681,6 +960,10 @@ function getStationDiurnalBaseline(stationName: string, hour: number): number {
 
               <div className="mt-8 pt-6 border-t border-gray-100 space-y-2">
                 <div className="flex items-center gap-2 text-xs text-gray-500">
+                  <CalendarDays className="w-3.5 h-3.5 text-[#4B0082]" />
+                  <span>Scenario Date: <span className="font-semibold text-gray-700">{simulation.dateLabel || simulation.scenarioDate || 'Current Operational Day'}</span></span>
+                </div>
+                <div className="flex items-center gap-2 text-xs text-gray-500">
                   <Clock className="w-3.5 h-3.5 text-[#4B0082]" />
                   <span>Start Time: <span className="font-semibold text-gray-700">{simulation.startTime}</span></span>
                 </div>
@@ -697,12 +980,21 @@ function getStationDiurnalBaseline(stationName: string, hour: number): number {
 
             <div className="px-8 py-7 flex flex-col">
               <div className="flex items-center justify-between mb-4">
-                <p className="text-[10px] font-bold tracking-[0.2em] text-gray-400 uppercase">
-                  Forecast Timeline
-                </p>
+                <div className="flex items-center gap-2">
+                  <p className="text-[10px] font-bold tracking-[0.2em] text-gray-400 uppercase">
+                    Forecast Timeline
+                  </p>
+                </div>
 
                 <button
-                  onClick={() => setIsExpanded(true)}
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setExpandedZoomFactor(1.0);
+                    setExpandedYOffset(0);
+                    setIsExpanded(true);
+                  }}
                   className="flex items-center gap-1.5 bg-[#4B0082]/10 hover:bg-[#4B0082]/20 text-[#4B0082] px-2.5 py-1 rounded text-xs font-semibold transition-colors cursor-pointer"
                   title="Expand chart to full-screen view"
                 >
@@ -711,56 +1003,99 @@ function getStationDiurnalBaseline(stationName: string, hour: number): number {
                 </button>
               </div>
 
-              <div className="flex-1" style={{ minHeight: 190 }}>
-                <ResponsiveContainer width="100%" height={190}>
-                  <LineChart data={dynamicForecastData} margin={{ top: 25, right: 25, left: -20, bottom: 5 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-                    <XAxis
-                      dataKey="time"
-                      tick={{ fontSize: 10, fill: '#9ca3af' }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <YAxis
-                      domain={[0, 100]}
-                      tick={{ fontSize: 10, fill: '#9ca3af' }}
-                      axisLine={false}
-                      tickLine={false}
-                      tickFormatter={(v) => `${v}%`}
-                    />
-                    <Tooltip content={<CustomTooltip />} />
-                    <ReferenceLine y={80} stroke="#E76811" strokeDasharray="4 3" strokeWidth={1.5} />
-                    <ReferenceLine
-                      x={triggerTimeStr}
-                      stroke="#DC2626"
-                      strokeDasharray="4 3"
-                      strokeWidth={1.5}
-                      label={{ value: 'Trigger', position: 'top', fontSize: 9, fill: '#DC2626', fontWeight: 700, dy: -6 }}
-                    />
-                    <Line
-                      type="monotone"
-                      dataKey="capacity"
-                      stroke="#001848"
-                      strokeWidth={2.5}
-                      dot={<CustomDot />}
-                      activeDot={{ r: 5, fill: '#001848' }}
-                    />
-                  </LineChart>
-                </ResponsiveContainer>
+              <div
+                ref={standardViewportRef}
+                className="rounded-lg border border-slate-100 bg-slate-50/20 pr-1.5 overflow-hidden"
+                style={{
+                  height: '240px',
+                  minHeight: '240px',
+                }}
+              >
+                <div style={{ height: '230px', minHeight: '230px', width: '100%', position: 'relative' }}>
+                  <ResponsiveContainer width="100%" height={230} minWidth={200} minHeight={200}>
+                    <AreaChart key="chart-std-1.0" data={dynamicForecastData} margin={{ top: 25, right: 25, left: -10, bottom: 5 }}>
+                      <defs>
+                        <linearGradient id="simStdBaselineGrad" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor={HISTORICAL_FILL} stopOpacity={0.25} />
+                          <stop offset="95%" stopColor={HISTORICAL_FILL} stopOpacity={0} />
+                        </linearGradient>
+                        <linearGradient id="simStdPredictedGrad" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#4B0082" stopOpacity={0.32} />
+                          <stop offset="95%" stopColor="#4B0082" stopOpacity={0} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
+                      <XAxis
+                        dataKey="time"
+                        tick={{ fontSize: 10, fill: '#9ca3af' }}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <YAxis
+                        domain={[0, fullCeiling]}
+                        tick={{ fontSize: 10, fill: '#9ca3af' }}
+                        axisLine={false}
+                        tickLine={false}
+                        tickFormatter={paxTickFormatter}
+                      />
+                      <Tooltip content={<CustomTooltip thresholdPax={thresholdPax} />} isAnimationActive={false} animationDuration={0} />
+                      <ReferenceLine
+                        y={Math.round(thresholdPax * 0.8)}
+                        stroke="#E76811"
+                        strokeDasharray="4 3"
+                        strokeWidth={1.5}
+                        ifOverflow="hidden"
+                      />
+                      <ReferenceLine
+                        x={triggerTimeStr}
+                        stroke="#DC2626"
+                        strokeDasharray="4 3"
+                        strokeWidth={1.5}
+                        ifOverflow="hidden"
+                        label={{ value: 'Trigger', position: 'top', fontSize: 9, fill: '#DC2626', fontWeight: 700, dy: -6 }}
+                      />
+                      <Area
+                        type="monotone"
+                        dataKey="baseline"
+                        stroke={HISTORICAL_COLOR}
+                        strokeWidth={1.5}
+                        strokeDasharray="4 3"
+                        fill="url(#simStdBaselineGrad)"
+                        name="Historical Baseline"
+                        isAnimationActive={false}
+                      />
+                      <Area
+                        type="monotone"
+                        dataKey="predicted"
+                        stroke="#4B0082"
+                        strokeWidth={2.5}
+                        fill="url(#simStdPredictedGrad)"
+                        name="Simulated Volume"
+                        dot={<CustomDot />}
+                        activeDot={{ r: 5, fill: '#4B0082' }}
+                        isAnimationActive={false}
+                      />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                </div>
               </div>
 
               <div className="flex items-center gap-4 mt-2 mb-4 flex-wrap">
                 <div className="flex items-center gap-1.5">
-                  <div className="w-6 h-0.5 bg-[#001848]" />
-                  <span className="text-[10px] text-gray-500">Forecasted Capacity</span>
+                  <div className="w-5 h-1 bg-[#4B0082] rounded" />
+                  <span className="text-[10px] text-gray-600 font-semibold">Simulated Volume</span>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <div className="w-6 h-px border-t-2 border-dashed border-[#E76811]" />
-                  <span className="text-[10px] text-gray-500">80% Threshold ({Math.round(thresholdPax * 0.8).toLocaleString()} pax)</span>
+                  <div className="w-5 h-px border-t-2 border-dashed border-[#64748B]" />
+                  <span className="text-[10px] text-gray-600 font-semibold">Historical Baseline</span>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <div className="w-3 h-3 rounded-full bg-[#DC2626]" />
-                  <span className="text-[10px] text-gray-500">Peak Trigger</span>
+                  <div className="w-5 h-px border-t-2 border-dashed border-[#E76811]" />
+                  <span className="text-[10px] text-gray-600 font-semibold">80% Threshold ({Math.round(thresholdPax * 0.8).toLocaleString()} pax)</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <div className="w-2.5 h-2.5 rounded-full bg-[#DC2626]" />
+                  <span className="text-[10px] text-gray-600 font-semibold">Peak Trigger</span>
                 </div>
               </div>
 
@@ -811,44 +1146,51 @@ function getStationDiurnalBaseline(stationName: string, hour: number): number {
             </button>
           </div>
         </div>
-      </div>
+      </div>,
+      document.body
+    )}
 
-      {/* Expanded Full-Screen Chart Modal */}
-      {isExpanded && (
+      {/* Expanded Full-Screen Chart Modal (Rendered via Portal to break free of parent stacking contexts) */}
+      {isExpanded && typeof document !== 'undefined' && createPortal(
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-6 overflow-y-auto"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-6 overflow-y-auto"
           style={{ backgroundColor: 'rgba(0,12,36,0.75)', backdropFilter: 'blur(4px)' }}
           onClick={(e) => { if (e.target === e.currentTarget) setIsExpanded(false); }}
         >
-          <div className="bg-white rounded-xl border border-gray-200 shadow-2xl w-full max-w-5xl p-6 flex flex-col gap-4 max-h-[92vh]">
+          <div className="bg-white rounded-xl border border-gray-200 shadow-2xl w-full max-w-5xl p-6 flex flex-col gap-4 max-h-[92vh]" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between border-b border-gray-200 pb-3">
               <div>
                 <h3 className="font-bold text-slate-900 text-lg">
-                  {simulation.station} — Forecast Capacity Curve (Expanded View)
+                  {simulation.station} — Passenger Volume Forecast Curve (Expanded View)
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <p className="text-xs text-slate-500 mt-2">
                   Trigger Event: <span className="font-semibold text-purple-950">{simulation.triggerType}</span> | Peak: <span className="font-semibold text-red-600">{simulation.forecastedPeak} ({peakPax.toLocaleString()} pax)</span>
                 </p>
               </div>
 
               <div className="flex items-center gap-3">
-                {/* Granular 0.1x Y-Zoom Scale Slider */}
+                {/* Moderate 1.0x - 2.0x Dynamic Y-Zoom Scale Slider */}
                 <div className="flex items-center gap-2 bg-purple-50 border border-purple-200 px-3 py-1.5 rounded-lg shadow-sm">
                   <ZoomIn className="w-4 h-4 text-[#4B0082]" />
                   <span className="text-xs font-bold text-[#4B0082]">Y-Zoom Scale:</span>
                   <input
                     type="range"
                     min="1.0"
-                    max="4.0"
+                    max="2.0"
                     step="0.1"
-                    value={zoomFactor}
-                    onChange={(e) => setZoomFactor(parseFloat(e.target.value))}
-                    className="w-28 accent-[#4B0082] cursor-pointer h-1.5 bg-purple-200 rounded-lg"
-                    title="Drag to zoom into volume curve deltas up to 4x"
+                    value={expandedZoomFactor}
+                    onChange={(e) => handleExpandedZoomChange(parseFloat(e.target.value))}
+                    className="w-24 accent-[#4B0082] cursor-pointer h-1.5 bg-purple-200 rounded-lg"
+                    title="Drag slider to fine-tune Y-axis curve magnification (1.0x to 2.0x)"
                   />
-                  <span className="text-xs font-mono font-bold text-[#4B0082] min-w-[36px]">
-                    {zoomFactor.toFixed(1)}x
+                  <span className="text-xs font-mono font-bold text-[#4B0082] min-w-[32px]">
+                    {expandedZoomFactor.toFixed(1)}x
                   </span>
+                  {expandedZoomFactor > 1.0 && (
+                    <span className="text-[10px] font-mono font-bold text-purple-700 bg-purple-100 border border-purple-200 px-1.5 py-0.5 rounded shadow-xs" title="Currently visible Y-axis passenger volume range">
+                      {formatPaxBadge(expandedYOffset)} – {formatPaxBadge(expandedYOffset + expandedSpan)}
+                    </span>
+                  )}
                 </div>
 
                 <button
@@ -862,6 +1204,13 @@ function getStationDiurnalBaseline(stationName: string, hour: number): number {
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5 bg-slate-50/90 border border-slate-200 p-3 rounded-lg">
+              <div className="flex items-center gap-1.5 bg-purple-50 border border-purple-200 text-[#4B0082] px-2.5 py-1 rounded-md shadow-sm">
+                <CalendarDays className="w-3.5 h-3.5 text-[#4B0082]" />
+                <span className="text-[11px] font-bold">
+                  {simulation.dateLabel || simulation.scenarioDate || 'Current Operational Day'}
+                </span>
+              </div>
+
               <div className="flex items-center gap-1.5 bg-purple-50 border border-purple-200 text-[#4B0082] px-2.5 py-1 rounded-md shadow-sm">
                 <Clock className="w-3.5 h-3.5 text-[#4B0082]" />
                 <span className="text-[11px] font-bold">
@@ -888,33 +1237,178 @@ function getStationDiurnalBaseline(stationName: string, hour: number): number {
               </div>
             </div>
 
-            <div className="h-[380px] w-full pt-1">
-              <ResponsiveContainer width="100%" height={380}>
-                <LineChart key={`chart-expanded-${zoomFactor}`} data={dynamicForecastData} margin={{ top: 35, right: 35, left: 5, bottom: 15 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                  <XAxis dataKey="time" tick={{ fontSize: 12, fill: '#475569' }} />
-                  <YAxis domain={[0, maxVisibleY]} allowDataOverflow={true} tick={{ fontSize: 12, fill: '#475569' }} tickFormatter={(v) => `${v}%`} />
-                  <Tooltip content={<CustomTooltip />} />
-                  <ReferenceLine
-                    y={80}
-                    stroke="#E76811"
-                    strokeDasharray="4 3"
-                    strokeWidth={2}
-                    label={{ value: `80% Threshold (${Math.round(thresholdPax * 0.8).toLocaleString()} pax)`, position: 'top', fill: '#E76811', fontSize: 11, fontWeight: 700, dy: -6 }}
+            {/* Viewport with True Dynamic Y-Domain & Native Mouse Wheel Pan */}
+            <div
+              ref={expandedViewportRef}
+              className="w-full rounded-xl border border-slate-200 bg-slate-50/30 p-2 pr-2 overflow-hidden"
+              style={{
+                height: '470px',
+                minHeight: '470px',
+              }}
+              title={expandedZoomFactor > 1.0 ? "Scroll mouse wheel over chart to pan between Upper Peaks and Baseline" : undefined}
+            >
+              <div style={{ height: '450px', minHeight: '450px', width: '100%', position: 'relative' }}>
+                <ResponsiveContainer width="100%" height={450} minWidth={250} minHeight={400} debounce={30}>
+                  <AreaChart key={`chart-expanded-${expandedZoomFactor}-${expandedYOffset}-${simXOffset}-${simXSpan}`} data={simVisibleData} margin={{ top: 35, right: 35, left: 10, bottom: 20 }}>
+                    <defs>
+                      <linearGradient id="simExpBaselineGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor={HISTORICAL_FILL} stopOpacity={0.25} />
+                        <stop offset="95%" stopColor={HISTORICAL_FILL} stopOpacity={0} />
+                      </linearGradient>
+                      <linearGradient id="simExpPredictedGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#4B0082" stopOpacity={0.35} />
+                        <stop offset="95%" stopColor="#4B0082" stopOpacity={0} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                    <XAxis dataKey="time" tick={{ fontSize: 12, fill: '#475569' }} />
+                    <YAxis
+                      domain={expandedYDomain}
+                      allowDataOverflow={true}
+                      tick={{ fontSize: 12, fill: '#475569' }}
+                      tickFormatter={paxTickFormatter}
+                      tickCount={7}
+                    />
+                    <Tooltip content={<CustomTooltip thresholdPax={thresholdPax} />} isAnimationActive={false} animationDuration={0} />
+                    <ReferenceLine
+                      y={Math.round(thresholdPax * 0.8)}
+                      stroke="#E76811"
+                      strokeDasharray="4 3"
+                      strokeWidth={2}
+                      ifOverflow="hidden"
+                      label={{ value: `80% Threshold (${Math.round(thresholdPax * 0.8).toLocaleString()} pax)`, position: 'top', fill: '#E76811', fontSize: 11, fontWeight: 700, dy: -6 }}
+                    />
+                    <ReferenceLine
+                      x={triggerTimeStr}
+                      stroke="#DC2626"
+                      strokeDasharray="4 3"
+                      strokeWidth={2}
+                      ifOverflow="hidden"
+                      label={{ value: 'Peak Incident Hour', position: 'top', fill: '#DC2626', fontSize: 11, fontWeight: 700, dy: -6 }}
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="baseline"
+                      stroke={HISTORICAL_COLOR}
+                      strokeWidth={2}
+                      strokeDasharray="5 4"
+                      fill="url(#simExpBaselineGrad)"
+                      name="Historical Baseline"
+                      isAnimationActive={false}
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="predicted"
+                      stroke="#4B0082"
+                      strokeWidth={3}
+                      fill="url(#simExpPredictedGrad)"
+                      name="Simulated Volume"
+                      dot={<CustomDot />}
+                      activeDot={{ r: 7, fill: '#4B0082' }}
+                      isAnimationActive={false}
+                    />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+
+            {/* ── Horizontal Scroll Wheel & Dynamic Timeline Scrubber ── */}
+            <div
+              className="mt-3 px-4 py-2.5 bg-slate-50/80 border border-slate-200 rounded-xl flex items-center justify-between gap-3 flex-wrap shrink-0 select-none shadow-xs"
+              onWheel={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (e.deltaY > 0 || e.deltaX > 0) {
+                  shiftSimXForward();
+                } else if (e.deltaY < 0 || e.deltaX < 0) {
+                  shiftSimXBackward();
+                }
+              }}
+              title="Roll mouse wheel here (or scroll horizontally on chart) to dynamically move the X-axis time window"
+            >
+              <div className="flex items-center gap-2">
+                <Clock className="w-4 h-4 text-[#4B0082] shrink-0" />
+                <span className="text-xs font-semibold text-slate-700">X-Axis Timeline:</span>
+                <span className="text-xs font-mono font-bold text-[#4B0082] bg-purple-50 border border-purple-200 px-2.5 py-1 rounded-md shadow-xs timeline-scrubber-badge">
+                  {simVisibleData.length > 0
+                    ? (simXSpan <= 0 ? 'Full Day (05:00 – 22:00)' : `${simVisibleData[0]?.time} – ${simVisibleData[simVisibleData.length - 1]?.time}`)
+                    : 'Full Operational Timeline'}
+                </span>
+              </div>
+
+              <div className="flex-1 min-w-[260px] max-w-[500px] flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={shiftSimXBackward}
+                  disabled={simXSpan > 0 && simXOffset <= 0}
+                  className="w-8 h-8 rounded-lg timeline-scrubber-btn flex items-center justify-center font-bold transition-all cursor-pointer shrink-0"
+                  title="Scroll Earlier (◀ or roll wheel left)"
+                >
+                  <ChevronLeft className="w-4 h-4 stroke-[2.5]" />
+                </button>
+
+                <div className="flex-1 flex items-center gap-2">
+                  <span className="text-xs font-bold text-slate-800 font-mono bg-white border border-slate-300 px-2 py-0.5 rounded shadow-xs timeline-scrubber-badge">
+                    {dynamicForecastData[0]?.time || '05:00'}
+                  </span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={simMaxOffset}
+                    value={simXOffset}
+                    onChange={(e) => handleSimSliderChange(parseInt(e.target.value, 10))}
+                    className="timeline-scrubber-slider flex-1"
+                    title="Drag horizontal slider or roll mouse wheel to dynamically move X-axis time window"
                   />
-                  <ReferenceLine
-                    x={triggerTimeStr}
-                    stroke="#DC2626"
-                    strokeDasharray="4 3"
-                    strokeWidth={2}
-                    label={{ value: 'Peak Incident Hour', position: 'top', fill: '#DC2626', fontSize: 11, fontWeight: 700, dy: -6 }}
-                  />
-                  <Line type="monotone" dataKey="capacity" stroke="#001848" strokeWidth={3.5} dot={<CustomDot />} activeDot={{ r: 7, fill: '#001848' }} />
-                </LineChart>
-              </ResponsiveContainer>
+                  <span className="text-xs font-bold text-slate-800 font-mono bg-white border border-slate-300 px-2 py-0.5 rounded shadow-xs timeline-scrubber-badge">
+                    {dynamicForecastData[dynamicForecastData.length - 1]?.time || '22:00'}
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={shiftSimXForward}
+                  disabled={simXSpan > 0 && simXOffset >= simMaxOffset}
+                  className="w-8 h-8 rounded-lg timeline-scrubber-btn flex items-center justify-center font-bold transition-all cursor-pointer shrink-0"
+                  title="Scroll Later (▶ or roll wheel right)"
+                >
+                  <ChevronRight className="w-4 h-4 stroke-[2.5]" />
+                </button>
+              </div>
+
+              {/* Segmented Pill Control for Presets */}
+              <div className="bg-slate-100 p-0.5 rounded-lg border border-slate-200 inline-flex items-center gap-0.5">
+                {[
+                  { label: 'Full', span: 0 },
+                  { label: '12 Pts', span: 12 },
+                  { label: '8 Pts', span: 8 },
+                  { label: '5 Pts', span: 5 },
+                ].map(p => {
+                  const isActive = simXSpan === p.span;
+                  return (
+                    <button
+                      key={p.label}
+                      type="button"
+                      onClick={() => {
+                        setSimXSpan(p.span);
+                        setSimXOffset(0);
+                      }}
+                      className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+                        isActive
+                          ? 'bg-[#4B0082] text-white shadow-xs'
+                          : 'text-slate-600 hover:text-[#4B0082] hover:bg-white/80'
+                      }`}
+                      title={`Set visible timeline window to ${p.label}`}
+                    >
+                      {p.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </>
   );
