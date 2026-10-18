@@ -46,16 +46,46 @@ export function LoginPage({ onLogin }: LoginPageProps) {
     setForgotLoading(true);
 
     try {
-      const { data, error } = await supabase.functions.invoke('send-email', {
-        body: { type: 'forgot-password', email: forgotEmail }
-      });
-      if (error || (data && data.error)) {
-        setForgotError(data.error || 'Failed to reset password');
-      } else {
-        setForgotSuccess('Temporary password sent to your email.');
+      let emailToSend = forgotEmail.trim();
+
+      // If user provided username without @, resolve to email from iam.users
+      if (!emailToSend.includes('@')) {
+        const { data: userData } = await supabase
+          .schema('iam')
+          .from('users')
+          .select('email')
+          .eq('username', emailToSend)
+          .maybeSingle();
+
+        if (userData?.email) {
+          emailToSend = userData.email;
+        }
       }
-    } catch (err) {
-      setForgotError('An unexpected error occurred.');
+
+      const { data, error } = await supabase.functions.invoke('send-email', {
+        body: { type: 'forgot-password', email: emailToSend }
+      });
+
+      if (error) {
+        let errorMsg = 'Failed to reset password';
+        try {
+          if (error.context && typeof error.context.json === 'function') {
+            const errJson = await error.context.json();
+            if (errJson?.error) errorMsg = errJson.error;
+          } else if (error.message) {
+            errorMsg = error.message;
+          }
+        } catch (_) {
+          if (error.message) errorMsg = error.message;
+        }
+        setForgotError(errorMsg);
+      } else if (data && data.error) {
+        setForgotError(data.error);
+      } else {
+        setForgotSuccess(`Temporary password sent to ${emailToSend}. Please check your inbox.`);
+      }
+    } catch (err: any) {
+      setForgotError(err?.message || 'An unexpected error occurred.');
     } finally {
       setForgotLoading(false);
     }
