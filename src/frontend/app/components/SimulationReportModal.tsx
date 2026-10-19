@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect, useRef, useCallback, memo } from 'react';
 import { createPortal } from 'react-dom';
-import { X, Download, Shield, Clock, ZoomIn, Maximize2, Activity, CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
+import { X, Download, Shield, Clock, ZoomIn, Maximize2, Activity, CalendarDays, ChevronLeft, ChevronRight, Target } from 'lucide-react';
 import { Button } from './ui/button';
 import { supabase } from '../../../backend/supabase';
 import {
@@ -333,35 +333,12 @@ function getStationDiurnalBaseline(stationName: string, hour: number): number {
 }
 
   /* Dynamic Diurnal Forecast Curve with Duration-Aware Gaussian Dispersion */
-  const dynamicForecastData = useMemo(() => {
+  const generateCurveForHours = useCallback((hours: number[]) => {
     const rawStartParts = (simulation.startTime || '15:00').split(':');
     const startHour = parseFloat(rawStartParts[0] || '15') + (parseFloat(rawStartParts[1] || '0') / 60);
     const durHours = Math.max(1, parseFloat((simulation.duration || '2').split(' ')[0]) || 2);
     const endEventHour = startHour + durHours;
     const stationSeed = cleanStationName.charCodeAt(0) + cleanStationName.charCodeAt(cleanStationName.length - 1);
-
-    // Dynamic Time Inspection Window (Always centered around event, within 05:00 to 22:00)
-    let hours: number[] = [];
-    if (durHours >= 8) {
-      // For all-day or extended events (8h, 24h), show full operating day 05:00 to 22:00
-      for (let h = 5.0; h <= 22.0; h += 0.5) {
-        hours.push(h);
-      }
-    } else {
-      const minH = Math.max(5.0, Math.floor((startHour - 2.0) * 2) / 2);
-      const maxH = Math.min(22.0, Math.ceil((endEventHour + 2.0) * 2) / 2);
-      for (let h = minH; h <= maxH; h += 0.5) {
-        hours.push(h);
-      }
-      if (hours.length < 8) {
-        hours = [];
-        const extendedMin = Math.max(5.0, minH - 1.5);
-        const extendedMax = Math.min(22.0, maxH + 1.5);
-        for (let h = extendedMin; h <= extendedMax; h += 0.5) {
-          hours.push(h);
-        }
-      }
-    }
 
     const getBaselinePax = (h: number): number => {
       if (dbHourlyBaselines) {
@@ -467,10 +444,50 @@ function getStationDiurnalBaseline(stationName: string, hour: number): number {
     });
   }, [peakNum, simulation.startTime, simulation.duration, simulation.eventHeadcount, simulation.trainHeadway, cleanStationName, thresholdPax, dbHourlyBaselines]);
 
+  // Full LRT operating timeline: 05:00 to 22:00 in 30-min increments (35 templated points) across all simulations
+  const fullForecastData = useMemo(() => {
+    const hours: number[] = [];
+    for (let h = 5.0; h <= 22.0; h += 0.5) {
+      hours.push(h);
+    }
+    return generateCurveForHours(hours);
+  }, [generateCurveForHours]);
+
+  // Standard preview inspection window (focused around event if short duration)
+  const standardForecastData = useMemo(() => {
+    const rawStartParts = (simulation.startTime || '15:00').split(':');
+    const startHour = parseFloat(rawStartParts[0] || '15') + (parseFloat(rawStartParts[1] || '0') / 60);
+    const durHours = Math.max(1, parseFloat((simulation.duration || '2').split(' ')[0]) || 2);
+    const endEventHour = startHour + durHours;
+
+    if (durHours >= 8) {
+      return fullForecastData;
+    }
+
+    const minH = Math.max(5.0, Math.floor((startHour - 2.0) * 2) / 2);
+    const maxH = Math.min(22.0, Math.ceil((endEventHour + 2.0) * 2) / 2);
+    let hours: number[] = [];
+    for (let h = minH; h <= maxH; h += 0.5) {
+      hours.push(h);
+    }
+    if (hours.length < 8) {
+      hours = [];
+      const extendedMin = Math.max(5.0, minH - 1.5);
+      const extendedMax = Math.min(22.0, maxH + 1.5);
+      for (let h = extendedMin; h <= extendedMax; h += 0.5) {
+        hours.push(h);
+      }
+    }
+    return generateCurveForHours(hours);
+  }, [simulation.startTime, simulation.duration, fullForecastData, generateCurveForHours]);
+
+  const dynamicForecastData = standardForecastData;
+
   /* Dynamic Y-Domain & Wheel Pan for Expanded View (Scaled to Passenger Volume with 15% Headroom) */
   const fullCeiling = useMemo(() => {
-    if (dynamicForecastData.length === 0) return Math.ceil(thresholdPax * 1.15);
-    const allValues = dynamicForecastData.flatMap(d => [d.baseline || 0, d.predicted || 0]).filter(v => v > 0);
+    const targetData = isExpanded ? fullForecastData : dynamicForecastData;
+    if (targetData.length === 0) return Math.ceil(thresholdPax * 1.15);
+    const allValues = targetData.flatMap(d => [d.baseline || 0, d.predicted || 0]).filter(v => v > 0);
     if (allValues.length === 0) return Math.ceil(thresholdPax * 1.15);
 
     const maxDataVal = Math.max(...allValues);
@@ -487,7 +504,7 @@ function getStationDiurnalBaseline(stationName: string, hour: number): number {
     if (target <= 20000) return Math.ceil(target / 1000) * 1000;
     if (target <= 100000) return Math.ceil(target / 5000) * 5000;
     return Math.ceil(target / 25000) * 25000;
-  }, [dynamicForecastData, thresholdPax]);
+  }, [isExpanded, fullForecastData, dynamicForecastData, thresholdPax]);
 
   const expandedSpan = Math.max(10, Math.round(fullCeiling / expandedZoomFactor));
   const expandedYDomain: [number, number] = [
@@ -502,16 +519,16 @@ function getStationDiurnalBaseline(stationName: string, hour: number): number {
   };
 
   const simVisibleData = useMemo(() => {
-    if (!isExpanded || simXSpan <= 0) return dynamicForecastData;
-    return dynamicForecastData.slice(simXOffset, simXOffset + simXSpan);
-  }, [dynamicForecastData, isExpanded, simXSpan, simXOffset]);
+    if (!isExpanded || simXSpan <= 0) return fullForecastData;
+    return fullForecastData.slice(simXOffset, simXOffset + simXSpan);
+  }, [fullForecastData, isExpanded, simXSpan, simXOffset]);
 
   const DEFAULT_SIM_SCRUB_SPAN = 12;
 
   const simMaxOffset = useMemo(() => {
     const span = simXSpan > 0 ? simXSpan : DEFAULT_SIM_SCRUB_SPAN;
-    return Math.max(0, dynamicForecastData.length - span);
-  }, [dynamicForecastData.length, simXSpan]);
+    return Math.max(0, fullForecastData.length - span);
+  }, [fullForecastData.length, simXSpan]);
 
   const shiftSimXForward = useCallback(() => {
     if (simXSpan <= 0) {
@@ -574,6 +591,88 @@ function getStationDiurnalBaseline(stationName: string, hour: number): number {
   }, [isExpanded, expandedZoomFactor, expandedSpan, shiftSimXForward, shiftSimXBackward]);
 
   const triggerTimeStr = simulation.startTime || '15:00';
+
+  const triggerEndTimeStr = useMemo(() => {
+    const rawParts = (simulation.startTime || '15:00').split(':');
+    const startH = parseFloat(rawParts[0] || '15') + (parseFloat(rawParts[1] || '0') / 60);
+    let durH = 2;
+    const durRaw = (simulation.duration || '2').toLowerCase();
+    if (durRaw.includes('min')) {
+      const mins = parseFloat(durRaw) || 30;
+      durH = mins / 60;
+    } else {
+      durH = parseFloat(durRaw.split(' ')[0]) || 2;
+    }
+    const rawEnd = startH + durH;
+    const snappedEnd = Math.round(rawEnd * 2) / 2;
+    const clampedEnd = Math.min(22.0, Math.max(5.0, snappedEnd));
+    const endHh = Math.floor(clampedEnd);
+    const endMm = (clampedEnd % 1) === 0 ? '00' : '30';
+    return `${String(endHh).padStart(2, '0')}:${endMm}`;
+  }, [simulation.startTime, simulation.duration]);
+
+  /* Automatic Zoom on Trigger Duration Feature */
+  const isTriggerZoomed = useMemo(() => {
+    if (simXSpan <= 0 || !fullForecastData || fullForecastData.length === 0) return false;
+    let startIdx = fullForecastData.findIndex(d => d.time === triggerTimeStr);
+    let endIdx = fullForecastData.findIndex(d => d.time === triggerEndTimeStr);
+    if (startIdx === -1) {
+      const rawParts = (simulation.startTime || '15:00').split(':');
+      const startH = parseFloat(rawParts[0] || '15') + (parseFloat(rawParts[1] || '0') / 60);
+      startIdx = Math.max(0, Math.floor((startH - 5.0) * 2));
+    }
+    if (endIdx === -1) {
+      endIdx = Math.min(fullForecastData.length - 1, startIdx + 4);
+    }
+    if (endIdx < startIdx) {
+      const temp = startIdx;
+      startIdx = endIdx;
+      endIdx = temp;
+    }
+    const pad = 1;
+    const expectedOffset = Math.max(0, startIdx - pad);
+    const expectedSpan = Math.max(3, Math.min(fullForecastData.length, endIdx + 1 + pad) - expectedOffset);
+    return simXOffset === expectedOffset && simXSpan === expectedSpan;
+  }, [simXSpan, simXOffset, fullForecastData, triggerTimeStr, triggerEndTimeStr, simulation.startTime]);
+
+  const handleZoomToTrigger = useCallback(() => {
+    if (!fullForecastData || fullForecastData.length === 0) return;
+
+    // Toggle back to Full timeline if already zoomed to trigger
+    if (isTriggerZoomed) {
+      setSimXSpan(0);
+      setSimXOffset(0);
+      return;
+    }
+
+    let startIdx = fullForecastData.findIndex(d => d.time === triggerTimeStr);
+    let endIdx = fullForecastData.findIndex(d => d.time === triggerEndTimeStr);
+
+    if (startIdx === -1) {
+      const rawParts = (simulation.startTime || '15:00').split(':');
+      const startH = parseFloat(rawParts[0] || '15') + (parseFloat(rawParts[1] || '0') / 60);
+      startIdx = Math.max(0, Math.floor((startH - 5.0) * 2));
+    }
+
+    if (endIdx === -1) {
+      endIdx = Math.min(fullForecastData.length - 1, startIdx + 4);
+    }
+
+    if (endIdx < startIdx) {
+      const temp = startIdx;
+      startIdx = endIdx;
+      endIdx = temp;
+    }
+
+    // Include 1 buffer point (30 min) before and after so the start and end lines are clearly framed
+    const pad = 1;
+    const newOffset = Math.max(0, startIdx - pad);
+    const targetEnd = Math.min(fullForecastData.length, endIdx + 1 + pad);
+    const newSpan = Math.max(3, targetEnd - newOffset);
+
+    setSimXSpan(newSpan);
+    setSimXOffset(newOffset);
+  }, [fullForecastData, isTriggerZoomed, triggerTimeStr, triggerEndTimeStr, simulation.startTime]);
 
   /* Sleek & Professional Executive Simulation PDF Generator */
   const handleExportPDF = () => {
@@ -1002,6 +1101,8 @@ function getStationDiurnalBaseline(stationName: string, hour: number): number {
                     e.stopPropagation();
                     setExpandedZoomFactor(1.0);
                     setExpandedYOffset(0);
+                    setSimXSpan(0); // Display the full timeline of operating hours across all generated simulations
+                    setSimXOffset(0);
                     setIsExpanded(true);
                   }}
                   className="flex items-center gap-1.5 bg-[#4B0082]/10 hover:bg-[#4B0082]/20 text-[#4B0082] px-2.5 py-1 rounded text-xs font-semibold transition-colors cursor-pointer"
@@ -1061,8 +1162,18 @@ function getStationDiurnalBaseline(stationName: string, hour: number): number {
                         strokeDasharray="4 3"
                         strokeWidth={1.5}
                         ifOverflow="hidden"
-                        label={{ value: 'Trigger', position: 'top', fontSize: 9, fill: '#DC2626', fontWeight: 700, dy: -6 }}
+                        label={{ value: 'Trigger Start', position: 'top', fontSize: 9, fill: '#DC2626', fontWeight: 700, dy: -6 }}
                       />
+                      {triggerEndTimeStr && triggerEndTimeStr !== triggerTimeStr && (
+                        <ReferenceLine
+                          x={triggerEndTimeStr}
+                          stroke="#DC2626"
+                          strokeDasharray="4 3"
+                          strokeWidth={1.5}
+                          ifOverflow="hidden"
+                          label={{ value: 'Duration End', position: 'top', fontSize: 9, fill: '#DC2626', fontWeight: 700, dy: -6 }}
+                        />
+                      )}
                       <Area
                         type="monotone"
                         dataKey="baseline"
@@ -1103,8 +1214,10 @@ function getStationDiurnalBaseline(stationName: string, hour: number): number {
                   <span className="text-[10px] text-gray-600 font-semibold">80% Threshold ({Math.round(thresholdPax * 0.8).toLocaleString()} pax)</span>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <div className="w-2.5 h-2.5 rounded-full bg-[#DC2626]" />
-                  <span className="text-[10px] text-gray-600 font-semibold">Peak Trigger</span>
+                  <div className="w-5 h-px border-t-2 border-dashed border-[#DC2626]" />
+                  <span className="text-[10px] text-gray-600 font-semibold">
+                    Trigger Window ({triggerTimeStr} – {triggerEndTimeStr})
+                  </span>
                 </div>
               </div>
 
@@ -1223,7 +1336,7 @@ function getStationDiurnalBaseline(stationName: string, hour: number): number {
               <div className="flex items-center gap-1.5 bg-purple-50 border border-purple-200 text-[#4B0082] px-2.5 py-1 rounded-md shadow-sm">
                 <Clock className="w-3.5 h-3.5 text-[#4B0082]" />
                 <span className="text-[11px] font-bold">
-                  Start Hour: {simulation.startTime} ({simulation.duration})
+                  Trigger: {triggerTimeStr} – {triggerEndTimeStr} ({simulation.duration})
                 </span>
               </div>
 
@@ -1293,8 +1406,18 @@ function getStationDiurnalBaseline(stationName: string, hour: number): number {
                       strokeDasharray="4 3"
                       strokeWidth={2}
                       ifOverflow="hidden"
-                      label={{ value: 'Peak Incident Hour', position: 'top', fill: '#DC2626', fontSize: 11, fontWeight: 700, dy: -6 }}
+                      label={{ value: `Trigger Start (${triggerTimeStr})`, position: 'top', fill: '#DC2626', fontSize: 11, fontWeight: 700, dy: -6 }}
                     />
+                    {triggerEndTimeStr && triggerEndTimeStr !== triggerTimeStr && (
+                      <ReferenceLine
+                        x={triggerEndTimeStr}
+                        stroke="#DC2626"
+                        strokeDasharray="4 3"
+                        strokeWidth={2}
+                        ifOverflow="hidden"
+                        label={{ value: `Duration End (${triggerEndTimeStr})`, position: 'top', fill: '#DC2626', fontSize: 11, fontWeight: 700, dy: -6 }}
+                      />
+                    )}
                     <Area
                       type="monotone"
                       dataKey="baseline"
@@ -1358,7 +1481,7 @@ function getStationDiurnalBaseline(stationName: string, hour: number): number {
 
                 <div className="flex-1 flex items-center gap-2">
                   <span className="text-xs font-bold text-slate-800 font-mono bg-white border border-slate-300 px-2 py-0.5 rounded shadow-xs timeline-scrubber-badge">
-                    {dynamicForecastData[0]?.time || '05:00'}
+                    {fullForecastData[0]?.time || '05:00'}
                   </span>
                   <input
                     type="range"
@@ -1370,7 +1493,7 @@ function getStationDiurnalBaseline(stationName: string, hour: number): number {
                     title="Drag horizontal slider or roll mouse wheel to dynamically move X-axis time window"
                   />
                   <span className="text-xs font-bold text-slate-800 font-mono bg-white border border-slate-300 px-2 py-0.5 rounded shadow-xs timeline-scrubber-badge">
-                    {dynamicForecastData[dynamicForecastData.length - 1]?.time || '22:00'}
+                    {fullForecastData[fullForecastData.length - 1]?.time || '22:00'}
                   </span>
                 </div>
 
@@ -1385,34 +1508,55 @@ function getStationDiurnalBaseline(stationName: string, hour: number): number {
                 </button>
               </div>
 
-              {/* Segmented Pill Control for Presets */}
-              <div className="bg-slate-100 p-0.5 rounded-lg border border-slate-200 inline-flex items-center gap-0.5">
-                {[
-                  { label: 'Full', span: 0 },
-                  { label: '12 Pts', span: 12 },
-                  { label: '8 Pts', span: 8 },
-                  { label: '5 Pts', span: 5 },
-                ].map(p => {
-                  const isActive = simXSpan === p.span;
-                  return (
-                    <button
-                      key={p.label}
-                      type="button"
-                      onClick={() => {
-                        setSimXSpan(p.span);
-                        setSimXOffset(0);
-                      }}
-                      className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
-                        isActive
-                          ? 'bg-[#4B0082] text-white shadow-xs'
-                          : 'text-slate-600 hover:text-[#4B0082] hover:bg-white/80'
-                      }`}
-                      title={`Set visible timeline window to ${p.label}`}
-                    >
-                      {p.label}
-                    </button>
-                  );
-                })}
+              <div className="flex items-center gap-2">
+                {/* 1-Click Zoom to Trigger Duration Feature */}
+                <button
+                  type="button"
+                  onClick={handleZoomToTrigger}
+                  className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer shadow-xs active:scale-95 ${
+                    isTriggerZoomed
+                      ? 'bg-[#DC2626] text-white border border-[#DC2626] shadow-sm ring-2 ring-red-200'
+                      : 'bg-red-50 hover:bg-red-100 text-[#DC2626] border border-red-200 hover:border-red-300'
+                  }`}
+                  title={
+                    isTriggerZoomed
+                      ? 'Currently zoomed on trigger duration. Click to restore full timeline'
+                      : `Automatically zoom on trigger duration (${triggerTimeStr} – ${triggerEndTimeStr})`
+                  }
+                >
+                  <Target className="w-3.5 h-3.5 shrink-0" />
+                  <span>Zoom to Trigger</span>
+                </button>
+
+                {/* Segmented Pill Control for Presets */}
+                <div className="bg-slate-100 p-0.5 rounded-lg border border-slate-200 inline-flex items-center gap-0.5">
+                  {[
+                    { label: 'Full', span: 0 },
+                    { label: '12 Pts', span: 12 },
+                    { label: '8 Pts', span: 8 },
+                    { label: '5 Pts', span: 5 },
+                  ].map(p => {
+                    const isActive = simXSpan === p.span;
+                    return (
+                      <button
+                        key={p.label}
+                        type="button"
+                        onClick={() => {
+                          setSimXSpan(p.span);
+                          setSimXOffset(0);
+                        }}
+                        className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+                          isActive
+                            ? 'bg-[#4B0082] text-white shadow-xs'
+                            : 'text-slate-600 hover:text-[#4B0082] hover:bg-white/80'
+                        }`}
+                        title={`Set visible timeline window to ${p.label}`}
+                      >
+                        {p.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
           </div>

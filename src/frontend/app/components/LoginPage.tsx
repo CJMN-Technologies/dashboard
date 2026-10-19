@@ -46,24 +46,26 @@ export function LoginPage({ onLogin }: LoginPageProps) {
     setForgotLoading(true);
 
     try {
-      let emailToSend = forgotEmail.trim();
+      const inputIdentifier = forgotEmail.trim();
 
-      // If user provided username without @, resolve to email from iam.users
-      if (!emailToSend.includes('@')) {
-        const { data: userData } = await supabase
-          .schema('iam')
-          .from('users')
-          .select('email')
-          .eq('username', emailToSend)
-          .maybeSingle();
+      // Pre-validate application RBAC permissions via secure RPC
+      const { data: permCheck } = await supabase
+        .schema('iam')
+        .rpc('validate_forgot_password_permission', {
+          p_identifier: inputIdentifier,
+          p_app: 'command-center'
+        });
 
-        if (userData?.email) {
-          emailToSend = userData.email;
-        }
+      if (permCheck && !permCheck.allowed) {
+        setForgotError(permCheck.error || 'Access Denied: Only Command Center Officers and Superadmins can reset passwords from this dashboard.');
+        setForgotLoading(false);
+        return;
       }
 
+      const emailToSend = permCheck?.email || inputIdentifier;
+
       const { data, error } = await supabase.functions.invoke('send-email', {
-        body: { type: 'forgot-password', email: emailToSend }
+        body: { type: 'forgot-password', email: emailToSend, client: 'command-center' }
       });
 
       if (error) {
